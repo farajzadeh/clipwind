@@ -2,7 +2,7 @@
   "uuid": "clipwind@farajzadeh",
   "name": "Clipwind",
   "description": "Alt+Tab-style clipboard history. Hold Ctrl+Super, tap V (or use the arrow keys) to step through what you copied, release to paste.",
-  "version": 2,
+  "version": 3,
   "shell-version": ["45", "46", "47", "48"],
   "url": "https://github.com/farajzadeh/clipwind",
   "settings-schema": "org.gnome.shell.extensions.clipwind"

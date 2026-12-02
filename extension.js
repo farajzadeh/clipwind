@@ -37,6 +37,8 @@ const EVDEV_V = 47;
 const X11_KEYCODE_OFFSET = 8;
 
 const PREVIEW_COLUMNS = 64;
+const SEARCH_ROWS = 7;
+const EVDEV_S = 31;
 
 // ── Text helpers ──────────────────────────────────────────────────────────────
 
@@ -54,6 +56,37 @@ function preview(text, maxLines) {
     if (lines.length > maxLines)
         shown.push(`⋯ ${lines.length - maxLines} more line${lines.length - maxLines === 1 ? '' : 's'}`);
     return shown.join('\n');
+}
+
+const esc = s => GLib.markup_escape_text(s, -1);
+
+// Every whitespace-separated term must appear (case-insensitive)
+function searchTerms(query) {
+    return query.toLowerCase().split(/\s+/).filter(Boolean);
+}
+
+function matches(text, terms) {
+    const lower = text.toLowerCase();
+    return terms.every(t => lower.includes(t));
+}
+
+// One-line Pango markup of `text` with the first term in bold, scrolled so the
+// match is visible even when it is far into the text
+function highlight(text, terms, max) {
+    let line = text.replace(/\s+/g, ' ').trim();
+    const term = terms[0];
+    let at = term ? line.toLowerCase().indexOf(term) : -1;
+    if (at > max / 2) {
+        const cut = at - Math.floor(max / 4);
+        line = `…${line.slice(cut)}`;
+        at -= cut - 1;
+    }
+    line = truncate(line, max);
+    if (at < 0 || at + term.length > line.length)
+        return esc(line);
+    return esc(line.slice(0, at)) +
+        `<b>${esc(line.slice(at, at + term.length))}</b>` +
+        esc(line.slice(at + term.length));
 }
 
 function describe(text) {
@@ -96,10 +129,30 @@ class ClipwindPopup {
         this._next = new St.Label({style_class: 'cw-neighbor'});
         this._hint = new St.Label({
             style_class: 'cw-hint',
-            text: '←  →  browse      release  paste      esc  cancel',
+            text: '←  →  browse      s  search      release  paste      esc  cancel',
+        });
+
+        // Search mode
+        this.entry = new St.Entry({
+            style_class: 'cw-entry',
+            hint_text: 'Search clipboard…',
+            can_focus: true,
+            x_expand: true,
+            visible: false,
+        });
+        this.entry.set_primary_icon(new St.Icon({
+            icon_name: 'edit-find-symbolic',
+            style_class: 'cw-entry-icon',
+        }));
+        this._results = new St.BoxLayout({
+            style_class: 'cw-results',
+            vertical: true,
+            visible: false,
         });
 
         this.actor.add_child(header);
+        this.actor.add_child(this.entry);
+        this.actor.add_child(this._results);
         this.actor.add_child(this._prev);
         this.actor.add_child(this._item);
         this.actor.add_child(this._next);
@@ -123,6 +176,43 @@ class ClipwindPopup {
         const next = neighbors && (index < n - 1 || (wrap && n > 2)) ? at(index + 1) : null;
         this._setNeighbor(this._prev, prev, neighbors);
         this._setNeighbor(this._next, next, neighbors);
+
+        this._hint.visible = this._settings.get_boolean('show-hints');
+        this._place();
+    }
+
+    enterSearch() {
+        this._prev.visible = this._item.visible = this._next.visible = false;
+        this.entry.visible = this._results.visible = true;
+        this._hint.text = '↑  ↓  select      enter  paste      esc  cancel';
+        this.entry.clutter_text.grab_key_focus();
+    }
+
+    // `found` holds history indices; `sel` is the selected position within it
+    updateSearch(history, found, sel, query) {
+        const terms = searchTerms(query);
+        this._counter.text = found.length === 0 ? 'No matches'
+            : `${found.length} match${found.length === 1 ? '' : 'es'}`;
+        this._meta.text = `${history.length} items`;
+
+        this._results.destroy_all_children();
+        if (found.length === 0) {
+            this._results.add_child(new St.Label({
+                style_class: 'cw-empty',
+                text: query ? 'Nothing in your history matches' : 'History is empty',
+            }));
+        } else {
+            const rows = SEARCH_ROWS;
+            const start = Math.min(Math.max(sel - Math.floor(rows / 2), 0),
+                Math.max(found.length - rows, 0));
+            for (let i = start; i < Math.min(start + rows, found.length); i++) {
+                const label = new St.Label({
+                    style_class: i === sel ? 'cw-result cw-result-selected' : 'cw-result',
+                });
+                label.clutter_text.set_markup(highlight(history[found[i]], terms, PREVIEW_COLUMNS + 4));
+                this._results.add_child(label);
+            }
+        }
 
         this._hint.visible = this._settings.get_boolean('show-hints');
         this._place();
@@ -194,6 +284,12 @@ class ClipwindIndicator extends PanelMenu.Button {
         }
 
         this.menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
+        // Open after the menu has closed and released its own grab
+        this.menu.addAction('Search history…', () =>
+            GLib.timeout_add(GLib.PRIORITY_DEFAULT, 150, () => {
+                this._ext.openSearch();
+                return GLib.SOURCE_REMOVE;
+            }));
         this.menu.addAction('Clear history', () => this._ext.clearHistory());
         this.menu.addAction('Settings', () => this._ext.openPreferences());
     }
@@ -210,6 +306,10 @@ export default class Clipwind extends Extension {
         this._lastSelectedText = null;   // remembered position for the next open
         this._index = 0;
         this._cycling = false;
+        this._searching = false;
+        this._query = '';
+        this._found = [];                // history indices matching the search
+        this._sel = 0;                   // selected position within _found
         this._popup = null;
         this._grab = null;
         this._modPollId = 0;
@@ -387,7 +487,10 @@ export default class Clipwind extends Extension {
         }
 
         if (this._cycling) {
-            this._step(1, event?.get_time?.());
+            if (this._searching)
+                this._moveSelection(1);
+            else
+                this._step(1, event?.get_time?.());
             return;
         }
 
@@ -420,7 +523,116 @@ export default class Clipwind extends Extension {
     }
 
     _render() {
-        this._popup?.update(this.history, this._index, this.settings.get_boolean('wrap-around'));
+        if (this._searching)
+            this._popup?.updateSearch(this.history, this._found, this._sel, this._query);
+        else
+            this._popup?.update(this.history, this._index, this.settings.get_boolean('wrap-around'));
+    }
+
+    _isShortcut(event) {
+        const action = global.display.get_keybinding_action(event.get_key_code(), event.get_state());
+        return this._action
+            ? action === this._action
+            : event.get_key_code() === EVDEV_V + X11_KEYCODE_OFFSET;
+    }
+
+    // ── Search ────────────────────────────────────────────────────────────────
+
+    // Open the popup straight into search mode (top bar menu)
+    openSearch() {
+        if (!this.settings || this._cycling)
+            return;
+        this._focusedWmClass = global.display.focus_window?.get_wm_class()?.toLowerCase() ?? '';
+        this._index = 0;
+        this._cycling = true;
+        this._open();
+        this._enterSearch();
+    }
+
+    _enterSearch() {
+        if (!this._popup || this._searching)
+            return;
+        this._searching = true;
+
+        // From now on releasing the modifiers must not paste
+        if (this._modPollId) {
+            GLib.source_remove(this._modPollId);
+            this._modPollId = 0;
+        }
+
+        this._query = '';
+        this._found = this.history.map((_t, i) => i);
+        this._sel = Math.min(this._index, Math.max(this._found.length - 1, 0));
+
+        this._popup.enterSearch();
+        const text = this._popup.entry.clutter_text;
+        text.connect('text-changed', () => {
+            this._query = text.get_text();
+            this._filter();
+        });
+        text.connect('key-press-event', this._onSearchKeyPress.bind(this));
+        this._render();
+    }
+
+    _filter() {
+        const terms = searchTerms(this._query);
+        this._found = [];
+        this.history.forEach((t, i) => {
+            if (matches(t, terms))
+                this._found.push(i);
+        });
+        this._sel = 0;
+        this._render();
+    }
+
+    _moveSelection(delta) {
+        if (this._found.length === 0)
+            return;
+        this._sel = Math.min(Math.max(this._sel + delta, 0), this._found.length - 1);
+        this._render();
+    }
+
+    _pickSearchResult() {
+        if (this._found.length === 0)
+            return;
+        this._index = this._found[this._sel];
+        this._commit();
+    }
+
+    _onSearchKeyPress(_actor, event) {
+        switch (event.get_key_symbol()) {
+        case Clutter.KEY_Up:
+            this._moveSelection(-1);
+            return Clutter.EVENT_STOP;
+        case Clutter.KEY_Down:
+        case Clutter.KEY_Tab:
+            this._moveSelection(1);
+            return Clutter.EVENT_STOP;
+        case Clutter.KEY_Page_Up:
+            this._moveSelection(-SEARCH_ROWS);
+            return Clutter.EVENT_STOP;
+        case Clutter.KEY_Page_Down:
+            this._moveSelection(SEARCH_ROWS);
+            return Clutter.EVENT_STOP;
+        case Clutter.KEY_Return:
+        case Clutter.KEY_KP_Enter:
+        case Clutter.KEY_ISO_Enter:
+            this._pickSearchResult();
+            return Clutter.EVENT_STOP;
+        case Clutter.KEY_Escape:
+            // First Esc clears the query, second one closes
+            if (this._query)
+                this._popup.entry.set_text('');
+            else
+                this._cancel();
+            return Clutter.EVENT_STOP;
+        }
+
+        if (this._isShortcut(event)) {
+            this._moveSelection(1);
+            return Clutter.EVENT_STOP;
+        }
+        return Clutter.EVENT_PROPAGATE;  // let the entry handle typing
     }
 
     _open() {
@@ -443,7 +655,7 @@ export default class Clipwind extends Extension {
         // Paste once every modifier is released. Key-release events are not
         // reliable here on Wayland, so poll the modifier state.
         this._modPollId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 30, () => {
-            if (!this._cycling) {
+            if (!this._cycling || this._searching) {
                 this._modPollId = 0;
                 return GLib.SOURCE_REMOVE;
             }
@@ -458,6 +670,10 @@ export default class Clipwind extends Extension {
     }
 
     _onKeyPress(_actor, event) {
+        // In search mode the entry handles keys itself (see _onSearchKeyPress)
+        if (this._searching)
+            return Clutter.EVENT_STOP;
+
         const time = event.get_time();
         const shift = (event.get_state() & Clutter.ModifierType.SHIFT_MASK) !== 0;
 
@@ -481,14 +697,19 @@ export default class Clipwind extends Extension {
         case Clutter.KEY_Escape:
             this._cancel();
             return Clutter.EVENT_STOP;
+        case Clutter.KEY_slash:
+            this._enterSearch();
+            return Clutter.EVENT_STOP;
+        }
+
+        // S (physical key, so it works in any layout) switches to search
+        if (event.get_key_code() === EVDEV_S + X11_KEYCODE_OFFSET) {
+            this._enterSearch();
+            return Clutter.EVENT_STOP;
         }
 
         // The shortcut key itself (Shift reverses, like Alt+Shift+Tab)
-        const action = global.display.get_keybinding_action(event.get_key_code(), event.get_state());
-        const isShortcut = this._action
-            ? action === this._action
-            : event.get_key_code() === EVDEV_V + X11_KEYCODE_OFFSET;
-        if (isShortcut)
+        if (this._isShortcut(event))
             this._step(shift ? -1 : 1, time);
 
         // Swallow everything else so stray keys never reach the app
@@ -510,6 +731,7 @@ export default class Clipwind extends Extension {
 
     _cancel() {
         this._cycling = false;
+        this._searching = false;
         this._close();
     }
 

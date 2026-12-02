@@ -12,7 +12,7 @@ Hold **Ctrl + Super**, tap **V** to step back through what you copied, and let g
  │ │ docker compose -f docker-compose.dev.yml up -d   │ │  ← selected
  │ └──────────────────────────────────────────────────┘ │
  │  https://github.com/farajzadeh/clipwind      │  ← next (dimmed)
- │       ←  →  browse   release  paste   esc  cancel    │
+ │  ←  →  browse   s  search   release  paste   esc  cancel │
  ╰──────────────────────────────────────────────────────╯
 ```
 
@@ -22,6 +22,7 @@ Inspired by [Flycut](https://github.com/TermiT/Flycut) on macOS.
 
 - **Hold, tap, release.** Each tap of the shortcut goes one item further back. Releasing the modifiers pastes the selected item into the focused app.
 - **Arrow keys.** While holding the modifiers, use `←` / `→` (or `↑` / `↓`) to move both ways. `Home` / `End` jump to the newest or oldest item, and `Shift` + shortcut goes backwards.
+- **Search.** Press `S` while the popup is open (or pick *Search history…* in the top bar menu) and type to filter your whole history. Matches are highlighted. Several words must all match, in any order, and Persian text works too.
 - **Remembers where you were.** The next time you open it, it starts on the item you pasted last.
 - **Pastes into terminals.** Terminals get `Ctrl+Shift+V` and every other app gets `Ctrl+V`. The list of terminal apps can be changed.
 - **Works with any keyboard layout.** The paste is sent as the physical keys, so it works with any layout (for example `us` and `ir`).
@@ -77,11 +78,22 @@ To build a zip you can install with `gnome-extensions install`, run `make pack`.
 | `Shift` + `V` | Previous (newer) item |
 | `Home` / `End` | Newest / oldest item |
 | release `Ctrl` + `Super` | Paste the selected item |
+| `S` (or `/`) | Switch to search mode |
 | `Esc` | Close without pasting |
+
+**Search mode:** once in search mode, releasing the modifiers no longer pastes, so take your time.
+
+| Keys | What happens |
+| --- | --- |
+| type | Filter history (every word must match, case-insensitive) |
+| `↑` / `↓` (or `Tab`) | Select a result |
+| `Page Up` / `Page Down` | Jump 7 results |
+| `Enter` | Paste the selected result |
+| `Esc` | Clear the search; press again to close |
 
 The selected item also replaces your clipboard, so a normal `Ctrl+V` afterwards pastes it again.
 
-The top bar icon lists your recent items. Clicking one copies it to the clipboard.
+The top bar icon lists your recent items. Clicking one copies it to the clipboard. *Search history…* opens the popup straight in search mode.
 
 ## Settings
 
