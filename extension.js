@@ -1,4 +1,4 @@
-// Clipboard Cycler — Alt+Tab-style clipboard history for GNOME Shell.
+// Clipwind — Alt+Tab-style clipboard history for GNOME Shell.
 // SPDX-License-Identifier: MIT
 
 import GObject from 'gi://GObject';
@@ -14,7 +14,7 @@ import * as PanelMenu from 'resource:///org/gnome/shell/ui/panelMenu.js';
 import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
 
 const HISTORY_FILE = GLib.build_filenamev([
-    GLib.get_user_data_dir(), 'clipboard-cycler', 'history.json',
+    GLib.get_user_data_dir(), 'clipwind', 'history.json',
 ]);
 
 // Mime types password managers set on secrets (KeePassXC, KDE, …)
@@ -65,25 +65,25 @@ function describe(text) {
 
 // ── Popup ─────────────────────────────────────────────────────────────────────
 
-class CyclerPopup {
+class ClipwindPopup {
     constructor(settings) {
         this._settings = settings;
 
         this.actor = new St.BoxLayout({
-            style_class: 'cc-popup',
+            style_class: 'cw-popup',
             vertical: true,
             reactive: true,
             can_focus: true,
             opacity: 0,
         });
 
-        const header = new St.BoxLayout({style_class: 'cc-header'});
+        const header = new St.BoxLayout({style_class: 'cw-header'});
         this._counter = new St.Label({
-            style_class: 'cc-counter',
+            style_class: 'cw-counter',
             y_align: Clutter.ActorAlign.CENTER,
         });
         this._meta = new St.Label({
-            style_class: 'cc-meta',
+            style_class: 'cw-meta',
             x_expand: true,
             x_align: Clutter.ActorAlign.END,
             y_align: Clutter.ActorAlign.CENTER,
@@ -91,11 +91,11 @@ class CyclerPopup {
         header.add_child(this._counter);
         header.add_child(this._meta);
 
-        this._prev = new St.Label({style_class: 'cc-neighbor'});
-        this._item = new St.Label({style_class: 'cc-item'});
-        this._next = new St.Label({style_class: 'cc-neighbor'});
+        this._prev = new St.Label({style_class: 'cw-neighbor'});
+        this._item = new St.Label({style_class: 'cw-item'});
+        this._next = new St.Label({style_class: 'cw-neighbor'});
         this._hint = new St.Label({
-            style_class: 'cc-hint',
+            style_class: 'cw-hint',
             text: '←  →  browse      release  paste      esc  cancel',
         });
 
@@ -161,9 +161,9 @@ class CyclerPopup {
 // ── Top bar indicator ─────────────────────────────────────────────────────────
 
 const Indicator = GObject.registerClass(
-class ClipboardCyclerIndicator extends PanelMenu.Button {
+class ClipwindIndicator extends PanelMenu.Button {
     _init(ext) {
-        super._init(0.0, 'Clipboard Cycler');
+        super._init(0.0, 'Clipwind');
         this._ext = ext;
 
         this.add_child(new St.Icon({
@@ -201,7 +201,7 @@ class ClipboardCyclerIndicator extends PanelMenu.Button {
 
 // ── Extension ─────────────────────────────────────────────────────────────────
 
-export default class ClipboardCycler extends Extension {
+export default class Clipwind extends Extension {
     enable() {
         this.settings = this.getSettings();
         this.history = [];
@@ -370,7 +370,7 @@ export default class ClipboardCycler extends Extension {
             GLib.mkdir_with_parents(GLib.path_get_dirname(HISTORY_FILE), 0o700);
             GLib.file_set_contents(HISTORY_FILE, JSON.stringify(this.history));
         } catch (e) {
-            logError(e, 'ClipboardCycler: could not save history');
+            logError(e, 'Clipwind: could not save history');
         }
     }
 
@@ -382,7 +382,7 @@ export default class ClipboardCycler extends Extension {
 
     _onShortcut(event) {
         if (this.history.length === 0) {
-            Main.notify('Clipboard Cycler', 'Clipboard history is empty — copy something first');
+            Main.notify('Clipwind', 'Clipboard history is empty — copy something first');
             return;
         }
 
@@ -425,7 +425,7 @@ export default class ClipboardCycler extends Extension {
 
     _open() {
         this._close();
-        this._popup = new CyclerPopup(this.settings);
+        this._popup = new ClipwindPopup(this.settings);
         this._popup.actor.connect('key-press-event', this._onKeyPress.bind(this));
 
         // Grab the keyboard so arrows/Esc/V reach us instead of the focused app
@@ -434,7 +434,7 @@ export default class ClipboardCycler extends Extension {
             this._popup.actor.grab_key_focus();
         } catch (e) {
             this._grab = null;
-            logError(e, 'ClipboardCycler: pushModal failed');
+            logError(e, 'Clipwind: pushModal failed');
         }
 
         this._render();

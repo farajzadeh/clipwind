@@ -1,4 +1,4 @@
-// Clipboard Cycler — preferences
+// Clipwind — preferences
 // SPDX-License-Identifier: MIT
 
 import Adw from 'gi://Adw';
@@ -11,7 +11,7 @@ import {ExtensionPreferences} from 'resource:///org/gnome/Shell/Extensions/js/ex
 const SHORTCUT_KEY = 'clipboard-cycle';
 const DEFAULT_SHORTCUT = '<Control><Super>v';
 
-export default class ClipboardCyclerPrefs extends ExtensionPreferences {
+export default class ClipwindPrefs extends ExtensionPreferences {
     fillPreferencesWindow(window) {
         const settings = this.getSettings();
         window._settings = settings; // keep alive with the window
@@ -71,7 +71,7 @@ export default class ClipboardCyclerPrefs extends ExtensionPreferences {
         storage.add(spinRow(settings, 'history-size', 'History size',
             'Number of items to remember', 5, 1000, 5));
         storage.add(switchRow(settings, 'save-history', 'Keep history after logout',
-            'Saved to ~/.local/share/clipboard-cycler/history.json'));
+            'Saved to ~/.local/share/clipwind/history.json'));
         storage.add(switchRow(settings, 'remove-duplicates', 'Remove duplicates',
             'Copying an existing item moves it to the top'));
         storage.add(switchRow(settings, 'skip-whitespace', 'Skip empty copies',

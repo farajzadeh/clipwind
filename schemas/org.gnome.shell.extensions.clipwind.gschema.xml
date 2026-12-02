@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <schemalist>
-  <schema id="org.gnome.shell.extensions.clipboard-cycler"
-          path="/org/gnome/shell/extensions/clipboard-cycler/">
+  <schema id="org.gnome.shell.extensions.clipwind"
+          path="/org/gnome/shell/extensions/clipwind/">
 
     <!-- Shortcut -->
     <key name="clipboard-cycle" type="as">

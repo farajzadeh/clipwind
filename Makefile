@@ -1,7 +1,7 @@
-UUID        := clipboard-cycler@farajzadeh
+UUID        := clipwind@farajzadeh
 INSTALL_DIR := $(HOME)/.local/share/gnome-shell/extensions/$(UUID)
 SOURCES     := metadata.json extension.js prefs.js stylesheet.css
-SCHEMA      := schemas/org.gnome.shell.extensions.clipboard-cycler.gschema.xml
+SCHEMA      := schemas/org.gnome.shell.extensions.clipwind.gschema.xml
 
 .PHONY: install uninstall pack enable disable prefs log clean
 

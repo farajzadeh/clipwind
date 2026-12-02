@@ -1,4 +1,4 @@
-# Clipboard Cycler
+# Clipwind
 
 Alt+Tab-style clipboard history for GNOME Shell.
 
@@ -11,7 +11,7 @@ Hold **Ctrl + Super**, tap **V** to step back through what you copied, and let g
  │ ┌──────────────────────────────────────────────────┐ │
  │ │ docker compose -f docker-compose.dev.yml up -d   │ │  ← selected
  │ └──────────────────────────────────────────────────┘ │
- │  https://github.com/farajzadeh/clipboard-cycler      │  ← next (dimmed)
+ │  https://github.com/farajzadeh/clipwind      │  ← next (dimmed)
  │       ←  →  browse   release  paste   esc  cancel    │
  ╰──────────────────────────────────────────────────────╯
 ```
@@ -38,8 +38,8 @@ Inspired by [Flycut](https://github.com/TermiT/Flycut) on macOS.
 ## Install
 
 ```bash
-git clone https://github.com/farajzadeh/clipboard-cycler.git
-cd clipboard-cycler
+git clone https://github.com/farajzadeh/clipwind.git
+cd clipwind
 make install
 ```
 
@@ -53,7 +53,7 @@ make enable
 <summary>Install without make</summary>
 
 ```bash
-UUID=clipboard-cycler@farajzadeh
+UUID=clipwind@farajzadeh
 DIR=~/.local/share/gnome-shell/extensions/$UUID
 mkdir -p $DIR/schemas
 cp metadata.json extension.js prefs.js stylesheet.css $DIR/
@@ -113,11 +113,11 @@ Open the settings from the top bar menu, from the **Extensions** app, or with `m
 All settings are also available with `gsettings`:
 
 ```bash
-gsettings --schemadir ~/.local/share/gnome-shell/extensions/clipboard-cycler@farajzadeh/schemas \
-  list-recursively org.gnome.shell.extensions.clipboard-cycler
+gsettings --schemadir ~/.local/share/gnome-shell/extensions/clipwind@farajzadeh/schemas \
+  list-recursively org.gnome.shell.extensions.clipwind
 ```
 
-History is stored in `~/.local/share/clipboard-cycler/history.json`.
+History is stored in `~/.local/share/clipwind/history.json`.
 
 ## How it works
 
@@ -152,7 +152,7 @@ make log
 
 ```bash
 make uninstall
-rm -rf ~/.local/share/clipboard-cycler   # saved history
+rm -rf ~/.local/share/clipwind   # saved history
 ```
 
 ## License
