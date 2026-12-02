@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.1
+
+- **Rolling wheel:** items roll past like a turning wheel as you step through them (Appearance → Rolling animation, on by default). It shows one line per item; turn it off for the multi-line preview.
+- **Type to search:** an option that keeps the popup open after you release the keys. Typing searches straight away and `Enter` pastes. *Paste on release* is off while this is on.
+- `Enter` pastes the selected item once the shortcut keys are released, in every mode.
+
 ## 1.0 — first release
 
 Alt+Tab for your clipboard on GNOME Shell 46.

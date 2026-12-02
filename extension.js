@@ -38,6 +38,12 @@ const X11_KEYCODE_OFFSET = 8;
 
 const PREVIEW_COLUMNS = 64;
 const SEARCH_ROWS = 7;
+
+// Rolling drum
+const DRUM_ROW = 30;                  // logical px per row
+const DRUM_TILT = Math.PI / 7;        // rotation between rows, gives the cylinder look
+const DRUM_DURATION = 190;            // ms per step
+const POPUP_CONTENT_WIDTH = 520 - 2 * 14;  // .cw-popup width minus padding
 const EVDEV_S = 31;
 
 // ── Text helpers ──────────────────────────────────────────────────────────────
@@ -127,10 +133,28 @@ class ClipwindPopup {
         this._prev = new St.Label({style_class: 'cw-neighbor'});
         this._item = new St.Label({style_class: 'cw-item'});
         this._next = new St.Label({style_class: 'cw-neighbor'});
-        this._hint = new St.Label({
-            style_class: 'cw-hint',
-            text: '←  →  browse      s  search      release  paste      esc  cancel',
+        this._hint = new St.Label({style_class: 'cw-hint'});
+
+        // Rolling drum: one-line rows on a cylinder, the selection band stays put
+        const scale = St.ThemeContext.get_for_stage(global.stage).scale_factor;
+        this._rowH = DRUM_ROW * scale;
+        this._drumW = POPUP_CONTENT_WIDTH * scale;
+        this._drum = new St.Widget({
+            style_class: 'cw-drum',
+            layout_manager: new Clutter.FixedLayout(),
+            clip_to_allocation: true,
+            x_expand: true,
+            visible: false,
         });
+        this._band = new St.Widget({style_class: 'cw-drum-band'});
+        this._drum.add_child(this._band);
+        this._rows = [];
+        for (let offset = -3; offset <= 3; offset++) {
+            const label = new St.Label({style_class: 'cw-drum-row'});
+            label.set_pivot_point(0.5, 0.5);
+            this._drum.add_child(label);
+            this._rows.push({label, offset});
+        }
 
         // Search mode
         this.entry = new St.Entry({
@@ -156,18 +180,32 @@ class ClipwindPopup {
         this.actor.add_child(this._prev);
         this.actor.add_child(this._item);
         this.actor.add_child(this._next);
+        this.actor.add_child(this._drum);
         this.actor.add_child(this._hint);
 
         Main.layoutManager.uiGroup.add_child(this.actor);
     }
 
-    update(history, index, wrap) {
+    // `delta` is how far the selection just moved; the drum rolls by that much
+    update(history, index, wrap, delta = 0) {
         const n = history.length;
         const text = history[index] ?? '';
-        const lines = this._settings.get_int('preview-lines');
 
         this._counter.text = `${index + 1} / ${n}`;
         this._meta.text = describe(text);
+        this._hint.text = this._cycleHint();
+        this._hint.visible = this._settings.get_boolean('show-hints');
+
+        const animated = this._settings.get_boolean('animation');
+        this._drum.visible = animated;
+        this._prev.visible = this._item.visible = this._next.visible = !animated;
+        if (animated) {
+            this._updateDrum(history, index, wrap, delta);
+            this._place();
+            return;
+        }
+
+        const lines = this._settings.get_int('preview-lines');
         this._item.text = preview(text, lines) || ' ';
 
         const neighbors = this._settings.get_boolean('show-neighbors') && n > 1;
@@ -181,7 +219,77 @@ class ClipwindPopup {
         this._place();
     }
 
+    _cycleHint() {
+        if (this._settings.get_boolean('type-to-search'))
+            return '←  →  browse      type  search      enter  paste      esc  cancel';
+        const release = this._settings.get_boolean('paste-on-release') ? 'paste' : 'copy';
+        return `←  →  browse      s  search      release  ${release}      esc  cancel`;
+    }
+
+    _updateDrum(history, index, wrap, delta) {
+        const n = history.length;
+        const span = this._settings.get_boolean('show-neighbors') ? 2 : 0;
+        const R = this._rowH;
+        const centerTop = span * R;
+
+        this._drum.height = (2 * span + 1) * R;
+        this._band.set_position(0, centerTop);
+        this._band.set_size(this._drumW, R);
+
+        for (const {label, offset} of this._rows) {
+            if (Math.abs(offset) > span + 1) {
+                label.visible = false;
+                continue;
+            }
+            label.visible = true;
+
+            const i = index + offset;
+            let item = null;
+            if (wrap && Math.abs(offset) < n)
+                item = history[((i % n) + n) % n];
+            else if (!wrap && i >= 0 && i < n)
+                item = history[i];
+            label.text = item !== null ? oneLine(item, PREVIEW_COLUMNS + 4) : '';
+
+            const [, h] = label.get_preferred_height(-1);
+            label.set_size(this._drumW, h);
+            label.set_position(0, centerTop + offset * R + Math.floor((R - h) / 2));
+
+            // Start from where this item is on screen right now (also mid-roll),
+            // then roll into place
+            const start = label.translation_y + delta * R;
+            label.remove_all_transitions();
+            const target = this._depth(offset, span);
+            if (delta === 0 || !this.actor.opacity) {
+                label.translation_y = 0;
+                label.set({...target});
+                continue;
+            }
+            label.translation_y = start;
+            label.set({...this._depth(offset + start / R, span)});
+            label.ease({
+                translation_y: 0,
+                ...target,
+                duration: DRUM_DURATION,
+                mode: Clutter.AnimationMode.EASE_OUT_CUBIC,
+            });
+        }
+    }
+
+    // How a row looks `pos` rows away from the centre: squashed and faded like
+    // the far side of a turning wheel
+    _depth(pos, span) {
+        const d = Math.abs(pos);
+        const fade = d > span + 0.5 ? 0 : Math.max(1 - d * 0.36, 0);
+        return {
+            scale_y: Math.max(Math.cos(Math.min(d * DRUM_TILT, Math.PI / 2)), 0.15),
+            scale_x: Math.max(1 - d * 0.04, 0.8),
+            opacity: Math.round(255 * fade),
+        };
+    }
+
     enterSearch() {
+        this._drum.visible = false;
         this._prev.visible = this._item.visible = this._next.visible = false;
         this.entry.visible = this._results.visible = true;
         this._hint.text = '↑  ↓  select      enter  paste      esc  cancel';
@@ -535,18 +643,28 @@ export default class Clipwind extends Extension {
         }
 
         const n = this.history.length;
+        const before = this._index;
         if (this.settings.get_boolean('wrap-around'))
             this._index = ((this._index + delta) % n + n) % n;
         else
             this._index = Math.min(Math.max(this._index + delta, 0), n - 1);
-        this._render();
+        this._render(this._index === before ? 0 : delta);
     }
 
-    _render() {
+    _render(delta = 0) {
         if (this._searching)
             this._popup?.updateSearch(this.history, this._found, this._sel, this._query);
         else
-            this._popup?.update(this.history, this._index, this.settings.get_boolean('wrap-around'));
+            this._popup?.update(this.history, this._index, this.settings.get_boolean('wrap-around'), delta);
+    }
+
+    _typeToSearch() {
+        return this.settings.get_boolean('type-to-search');
+    }
+
+    // Type to search keeps the popup open after release, so it never pastes on release
+    _pasteOnRelease() {
+        return this.settings.get_boolean('paste-on-release') && !this._typeToSearch();
     }
 
     _isShortcut(event) {
@@ -569,7 +687,7 @@ export default class Clipwind extends Extension {
         this._enterSearch();
     }
 
-    _enterSearch() {
+    _enterSearch(initialText = '') {
         if (!this._popup || this._searching)
             return;
         this._searching = true;
@@ -592,6 +710,11 @@ export default class Clipwind extends Extension {
         });
         text.connect('key-press-event', this._onSearchKeyPress.bind(this));
         this._render();
+
+        if (initialText) {
+            text.set_text(initialText);       // fires text-changed → filters
+            text.set_cursor_position(-1);
+        }
     }
 
     _filter() {
@@ -616,7 +739,7 @@ export default class Clipwind extends Extension {
         if (this._found.length === 0)
             return;
         this._index = this._found[this._sel];
-        this._commit();
+        this._commit(true);
     }
 
     _onSearchKeyPress(_actor, event) {
@@ -672,6 +795,10 @@ export default class Clipwind extends Extension {
         this._render();
         this._popup.show();
 
+        // With type to search the popup stays open after release: Enter pastes
+        if (this._typeToSearch())
+            return;
+
         // Paste once every modifier is released. Key-release events are not
         // reliable here on Wayland, so poll the modifier state.
         this._modPollId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 30, () => {
@@ -682,7 +809,7 @@ export default class Clipwind extends Extension {
             const [,, mods] = global.get_pointer();
             if ((mods & HELD_MODIFIERS) === 0) {
                 this._modPollId = 0;
-                this._commit();
+                this._commit(this._pasteOnRelease());
                 return GLib.SOURCE_REMOVE;
             }
             return GLib.SOURCE_CONTINUE;
@@ -717,13 +844,31 @@ export default class Clipwind extends Extension {
         case Clutter.KEY_Escape:
             this._cancel();
             return Clutter.EVENT_STOP;
-        case Clutter.KEY_slash:
-            this._enterSearch();
+        case Clutter.KEY_Return:
+        case Clutter.KEY_KP_Enter:
+        case Clutter.KEY_ISO_Enter:
+            // Only once the modifiers are up, so they cannot leak into the paste
+            if ((global.get_pointer()[2] & HELD_MODIFIERS) === 0)
+                this._commit(true);
             return Clutter.EVENT_STOP;
         }
 
-        // S (physical key, so it works in any layout) switches to search
-        if (event.get_key_code() === EVDEV_S + X11_KEYCODE_OFFSET) {
+        const commandMods = Clutter.ModifierType.CONTROL_MASK | Clutter.ModifierType.MOD1_MASK |
+            Clutter.ModifierType.MOD4_MASK | Clutter.ModifierType.SUPER_MASK;
+        const plain = (event.get_state() & commandMods) === 0;
+
+        if (this._typeToSearch()) {
+            // Any printable key starts the search with that character
+            const unicode = event.get_key_unicode();
+            const ch = typeof unicode === 'number'
+                ? (unicode ? String.fromCodePoint(unicode) : '') : (unicode ?? '');
+            if (plain && ch && !/[\u0000-\u001f\u007f]/.test(ch)) {
+                this._enterSearch(ch);
+                return Clutter.EVENT_STOP;
+            }
+        } else if (event.get_key_symbol() === Clutter.KEY_slash ||
+                   event.get_key_code() === EVDEV_S + X11_KEYCODE_OFFSET) {
+            // S (physical key, so it works in any layout) or / switches to search
             this._enterSearch();
             return Clutter.EVENT_STOP;
         }
@@ -757,7 +902,7 @@ export default class Clipwind extends Extension {
 
     // ── Paste ─────────────────────────────────────────────────────────────────
 
-    _commit() {
+    _commit(paste) {
         if (!this._cycling)
             return;
         const text = this.history[this._index];
@@ -768,7 +913,7 @@ export default class Clipwind extends Extension {
 
         this.copyItem(text);
 
-        if (!this.settings.get_boolean('paste-on-release'))
+        if (!paste)
             return;
 
         const isTerminal = this.settings.get_strv('terminal-apps')

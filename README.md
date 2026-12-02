@@ -13,8 +13,10 @@ Inspired by [Flycut](https://github.com/TermiT/Flycut) on macOS.
 ## Features
 
 - **Hold, tap, release.** Each tap of the shortcut goes one item further back. Releasing the modifiers pastes the selected item into the focused app.
+- **Rolling wheel.** Items roll past like a turning wheel as you step through them, with the selection held in the middle. You can turn it off in *Appearance* to get a multi-line preview instead.
 - **Arrow keys.** While holding the modifiers, use `←` / `→` (or `↑` / `↓`) to move both ways. `Home` / `End` jump to the newest or oldest item, and `Shift` + shortcut goes backwards.
 - **Search.** Press `S` while the popup is open (or pick *Search history…* in the top bar menu) and type to filter your whole history. Matches are highlighted. Several words must all match, in any order, and Persian text works too.
+- **Type to search** (optional). With this on, the popup stays open after you let go: just start typing to search, and press `Enter` to paste.
 - **Remembers where you were.** The next time you open it, it starts on the item you pasted last.
 - **Pastes into terminals.** Terminals get `Ctrl+Shift+V` and every other app gets `Ctrl+V`. The list of terminal apps can be changed.
 - **Works with any keyboard layout.** The paste is sent as the physical keys, so it works with any layout (for example `us` and `ir`).
@@ -85,6 +87,7 @@ Install the new version the same way, then log out and back in.
 | `Home` / `End` | Newest / oldest item |
 | release `Ctrl` + `Super` | Paste the selected item |
 | `S` (or `/`) | Switch to search mode |
+| `Enter` (after releasing the keys) | Paste the selected item |
 | `Esc` | Close without pasting |
 
 <p align="center">
@@ -101,6 +104,14 @@ Install the new version the same way, then log out and back in.
 | `Enter` | Paste the selected result |
 | `Esc` | Clear the search; press again to close |
 
+### Type to search
+
+Turn on **Type to search** in *Settings → General* to skip pressing `S`. The popup then stays open when you release `Ctrl` + `Super`. Start typing and it searches straight away, or press `Enter` to paste the selected item. *Paste on release* is off while this is on.
+
+<p align="center">
+  <img src="docs/type.gif" alt="With Type to search on, the popup stays open after release; typing 'kub' finds kubectl and Enter pastes it" width="880">
+</p>
+
 The selected item also replaces your clipboard, so a normal `Ctrl+V` afterwards pastes it again.
 
 The top bar icon lists your recent items. Clicking one copies it to the clipboard. *Search history…* opens the popup straight in search mode.
@@ -116,7 +127,8 @@ Open the settings from the top bar menu, from the **Extensions** app, or with `m
 | Section | Setting | Default |
 | --- | --- | --- |
 | **General** | Shortcut | `Ctrl+Super+V` |
-| | Paste on release (off = only copy to clipboard) | on |
+| | Type to search (popup stays open, typing searches, `Enter` pastes) | off |
+| | Paste on release (off = only copy to clipboard; off while *Type to search* is on) | on |
 | | Remember position | on |
 | | Wrap around | on |
 | | Move pasted item to top | off |
@@ -130,7 +142,8 @@ Open the settings from the top bar menu, from the **Extensions** app, or with `m
 | | Ignored apps | keepassxc, 1password, bitwarden |
 | | Clear history | – |
 | **Appearance** | Popup position (top / center) | top |
-| | Preview lines | 4 |
+| | Rolling animation | on |
+| | Preview lines (1 while the rolling animation is on) | 4 |
 | | Show neighbours | on |
 | | Show key hints | on |
 | | Top bar icon | on |

@@ -55,6 +55,11 @@
       <default>false</default>
       <summary>Move a pasted item to the top of the history</summary>
     </key>
+    <key name="type-to-search" type="b">
+      <default>false</default>
+      <summary>Start searching by typing</summary>
+      <description>The popup stays open after the shortcut is released; typing searches and Enter pastes. Paste on release is off while this is on.</description>
+    </key>
     <key name="paste-delay" type="i">
       <range min="0" max="2000"/>
       <default>150</default>
@@ -73,6 +78,11 @@
       </choices>
       <default>'top'</default>
       <summary>Where the popup appears</summary>
+    </key>
+    <key name="animation" type="b">
+      <default>true</default>
+      <summary>Rolling animation</summary>
+      <description>Items roll like a wheel when you move through them. Shows one line per item.</description>
     </key>
     <key name="preview-lines" type="i">
       <range min="1" max="12"/>

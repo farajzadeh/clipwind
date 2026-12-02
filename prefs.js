@@ -33,14 +33,16 @@ export default class ClipwindPrefs extends ExtensionPreferences {
         const shortcut = new Adw.PreferencesGroup({
             title: 'Shortcut',
             description: 'Hold the modifiers and tap the key to step through history. ' +
-                'Use ← → to move, Shift reverses, Esc cancels. Release to paste.',
+                'Use ← → to move, S to search, Esc to cancel. Release to paste.',
         });
         shortcut.add(this._shortcutRow(settings, window));
         page.add(shortcut);
 
         const behaviour = new Adw.PreferencesGroup({title: 'Behaviour'});
-        behaviour.add(switchRow(settings, 'paste-on-release', 'Paste on release',
-            'Off: the selected item is only placed on the clipboard'));
+        const typeToSearch = switchRow(settings, 'type-to-search', 'Type to search',
+            'The popup stays open after release: just start typing, Enter pastes');
+        behaviour.add(typeToSearch);
+        behaviour.add(this._pasteOnReleaseRow(settings));
         behaviour.add(switchRow(settings, 'remember-position', 'Remember position',
             'Re-open on the item you pasted last'));
         behaviour.add(switchRow(settings, 'wrap-around', 'Wrap around',
@@ -130,8 +132,19 @@ export default class ClipwindPrefs extends ExtensionPreferences {
         settings.connect('changed::popup-position', syncPosition);
         popup.add(position);
 
-        popup.add(spinRow(settings, 'preview-lines', 'Preview lines',
-            'Lines of the selected item to show', 1, 12, 1));
+        popup.add(switchRow(settings, 'animation', 'Rolling animation',
+            'Items roll like a wheel as you move through them'));
+        const lines = spinRow(settings, 'preview-lines', 'Preview lines', null, 1, 12, 1);
+        const syncLines = () => {
+            const animated = settings.get_boolean('animation');
+            lines.sensitive = !animated;
+            lines.subtitle = animated
+                ? 'Always 1 while the rolling animation is on'
+                : 'Lines of the selected item to show';
+        };
+        syncLines();
+        settings.connect('changed::animation', syncLines);
+        popup.add(lines);
         popup.add(switchRow(settings, 'show-neighbors', 'Show neighbours',
             'Show the previous and next items dimmed around the selection'));
         popup.add(switchRow(settings, 'show-hints', 'Show key hints', null));
@@ -146,6 +159,26 @@ export default class ClipwindPrefs extends ExtensionPreferences {
         page.add(panel);
 
         return page;
+    }
+
+    // Shown off and locked while type to search is on (the stored value is kept)
+    _pasteOnReleaseRow(settings) {
+        const row = new Adw.SwitchRow({title: 'Paste on release'});
+        const sync = () => {
+            Gio.Settings.unbind(row, 'active');
+            if (settings.get_boolean('type-to-search')) {
+                row.active = false;
+                row.sensitive = false;
+                row.subtitle = 'Off while Type to search is on: press Enter to paste';
+            } else {
+                settings.bind('paste-on-release', row, 'active', Gio.SettingsBindFlags.DEFAULT);
+                row.sensitive = true;
+                row.subtitle = 'Off: the selected item is only placed on the clipboard';
+            }
+        };
+        sync();
+        settings.connect('changed::type-to-search', sync);
+        return row;
     }
 
     // ── Shortcut editor ───────────────────────────────────────────────────────
