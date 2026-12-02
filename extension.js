@@ -284,14 +284,34 @@ class ClipwindIndicator extends PanelMenu.Button {
         }
 
         this.menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
-        // Open after the menu has closed and released its own grab
-        this.menu.addAction('Search history…', () =>
-            GLib.timeout_add(GLib.PRIORITY_DEFAULT, 150, () => {
-                this._ext.openSearch();
-                return GLib.SOURCE_REMOVE;
-            }));
+        this.menu.addAction('Search history…', () => this._openSearchSoon());
         this.menu.addAction('Clear history', () => this._ext.clearHistory());
-        this.menu.addAction('Settings', () => this._ext.openPreferences());
+        this.menu.addAction('Settings', () => {
+            try {
+                this._ext.openPreferences()?.catch?.(e => logError(e, 'Clipwind: cannot open settings'));
+            } catch (e) {
+                logError(e, 'Clipwind: cannot open settings');
+            }
+        });
+    }
+
+    // Open after the menu has closed and released its own grab
+    _openSearchSoon() {
+        if (this._searchTimeoutId)
+            GLib.source_remove(this._searchTimeoutId);
+        this._searchTimeoutId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 150, () => {
+            this._searchTimeoutId = 0;
+            this._ext.openSearch();
+            return GLib.SOURCE_REMOVE;
+        });
+    }
+
+    destroy() {
+        if (this._searchTimeoutId) {
+            GLib.source_remove(this._searchTimeoutId);
+            this._searchTimeoutId = 0;
+        }
+        super.destroy();
     }
 });
 

@@ -33,39 +33,53 @@ Inspired by [Flycut](https://github.com/TermiT/Flycut) on macOS.
 
 ## Requirements
 
-- GNOME Shell 45 – 48 (developed and tested on GNOME 46, Ubuntu 24.04, Wayland)
-- Works on Wayland and X11 sessions, with both native Wayland and XWayland apps
+- **GNOME Shell 46** (Ubuntu 24.04, Fedora 40, Debian 13, …)
+- Works on Wayland and X11, with both native Wayland and XWayland apps
 
 ## Install
+
+### Option 1: GNOME Extensions website
+
+*Coming soon: Clipwind has been submitted to [extensions.gnome.org](https://extensions.gnome.org) and is waiting for review.*
+
+Once it's approved, you can install it with one click from the website, or from the **Extension Manager** app (`sudo apt install gnome-shell-extension-manager`): search for **Clipwind**, then click **Install**.
+
+### Option 2: Release zip
+
+1. Download `clipwind@farajzadeh.shell-extension.zip` from the [latest release](https://github.com/farajzadeh/clipwind/releases/latest).
+2. Install it:
+   ```bash
+   gnome-extensions install --force clipwind@farajzadeh.shell-extension.zip
+   ```
+3. **Log out and back in.** On Wayland, GNOME Shell only picks up new extensions when it starts.
+4. Enable it:
+   ```bash
+   gnome-extensions enable clipwind@farajzadeh
+   ```
+
+### Option 3: From source
 
 ```bash
 git clone https://github.com/farajzadeh/clipwind.git
 cd clipwind
-make install
-```
-
-Then **log out and back in**. On Wayland, GNOME Shell only loads extension code when it starts. After logging back in, run:
-
-```bash
+make install        # copies the files and compiles the settings schema
+# log out and back in, then:
 make enable
 ```
 
-<details>
-<summary>Install without make</summary>
+`make pack` builds the zip from option 2 into `dist/`.
+
+### Check that it is running
 
 ```bash
-UUID=clipwind@farajzadeh
-DIR=~/.local/share/gnome-shell/extensions/$UUID
-mkdir -p $DIR/schemas
-cp metadata.json extension.js prefs.js stylesheet.css $DIR/
-cp schemas/*.gschema.xml $DIR/schemas/
-glib-compile-schemas $DIR/schemas/
-# log out / log in, then:
-gnome-extensions enable $UUID
+gnome-extensions info clipwind@farajzadeh    # State: ACTIVE
 ```
-</details>
 
-To build a zip you can install with `gnome-extensions install`, run `make pack`.
+A paste icon appears in the top bar, and **Ctrl + Super + V** opens the popup.
+
+### Updating
+
+Install the new version the same way, then log out and back in.
 
 ## Usage
 
