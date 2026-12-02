@@ -28,6 +28,7 @@ prefs:
 	gnome-extensions prefs $(UUID)
 
 pack: $(SOURCES) $(SCHEMA)
+	mkdir -p dist
 	gnome-extensions pack --force --out-dir=dist .
 	@echo "Created dist/$(UUID).shell-extension.zip"
 
