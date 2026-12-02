@@ -2,19 +2,11 @@
 
 Alt+Tab-style clipboard history for GNOME Shell.
 
-Hold **Ctrl + Super**, tap **V** to step back through what you copied, and let go to paste. No windows to click or search boxes to type in: it works like Alt+Tab.
+Hold **Ctrl + Super**, tap **V** to step back through what you copied, and let go to paste. No window to click through: it works like Alt+Tab. Press `S` to search your whole history.
 
-```
- ╭──────────────────────────────────────────────────────╮
- │  3 / 42                               118 chars      │
- │  git log --oneline -20                               │  ← previous (dimmed)
- │ ┌──────────────────────────────────────────────────┐ │
- │ │ docker compose -f docker-compose.dev.yml up -d   │ │  ← selected
- │ └──────────────────────────────────────────────────┘ │
- │  https://github.com/farajzadeh/clipwind      │  ← next (dimmed)
- │  ←  →  browse   s  search   release  paste   esc  cancel │
- ╰──────────────────────────────────────────────────────╯
-```
+<p align="center">
+  <img src="docs/cycle.gif" alt="Holding Ctrl+Super and tapping V steps through clipboard history; releasing pastes the selected item" width="880">
+</p>
 
 Inspired by [Flycut](https://github.com/TermiT/Flycut) on macOS.
 
@@ -95,6 +87,10 @@ Install the new version the same way, then log out and back in.
 | `S` (or `/`) | Switch to search mode |
 | `Esc` | Close without pasting |
 
+<p align="center">
+  <img src="docs/search.gif" alt="Pressing S in the popup opens search; typing filters the history and Enter pastes the selected result" width="880">
+</p>
+
 **Search mode:** once in search mode, releasing the modifiers no longer pastes, so take your time.
 
 | Keys | What happens |
@@ -112,6 +108,10 @@ The top bar icon lists your recent items. Clicking one copies it to the clipboar
 ## Settings
 
 Open the settings from the top bar menu, from the **Extensions** app, or with `make prefs`.
+
+<p align="center">
+  <img src="docs/settings.png" alt="Clipwind settings window" width="520">
+</p>
 
 | Section | Setting | Default |
 | --- | --- | --- |
