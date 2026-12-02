@@ -1,0 +1,9 @@
+{
+  "uuid": "clipboard-cycler@farajzadeh",
+  "name": "Clipboard Cycler",
+  "description": "Alt+Tab-style clipboard history. Hold Ctrl+Super, tap V (or use the arrow keys) to step through what you copied, release to paste.",
+  "version": 2,
+  "shell-version": ["45", "46", "47", "48"],
+  "url": "https://github.com/farajzadeh/clipboard-cycler",
+  "settings-schema": "org.gnome.shell.extensions.clipboard-cycler"
+}

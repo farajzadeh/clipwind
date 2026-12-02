@@ -1,0 +1,106 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<schemalist>
+  <schema id="org.gnome.shell.extensions.clipboard-cycler"
+          path="/org/gnome/shell/extensions/clipboard-cycler/">
+
+    <!-- Shortcut -->
+    <key name="clipboard-cycle" type="as">
+      <default><![CDATA[['<Control><Super>v']]]></default>
+      <summary>Cycle through clipboard history</summary>
+      <description>Hold the modifiers and tap the key to step through history; release to paste.</description>
+    </key>
+
+    <!-- History -->
+    <key name="history-size" type="i">
+      <range min="5" max="1000"/>
+      <default>200</default>
+      <summary>Number of items kept in history</summary>
+    </key>
+    <key name="save-history" type="b">
+      <default>true</default>
+      <summary>Keep history across logins</summary>
+    </key>
+    <key name="remove-duplicates" type="b">
+      <default>true</default>
+      <summary>Copying an existing item moves it to the top instead of adding a duplicate</summary>
+    </key>
+    <key name="skip-whitespace" type="b">
+      <default>true</default>
+      <summary>Ignore copies that are empty or only whitespace</summary>
+    </key>
+    <key name="ignore-secrets" type="b">
+      <default>true</default>
+      <summary>Ignore copies that password managers mark as secret</summary>
+    </key>
+    <key name="ignored-apps" type="as">
+      <default>['keepassxc', '1password', 'bitwarden']</default>
+      <summary>Do not record copies made while these apps (WM class) are focused</summary>
+    </key>
+
+    <!-- Behaviour -->
+    <key name="paste-on-release" type="b">
+      <default>true</default>
+      <summary>Paste automatically when the shortcut is released</summary>
+      <description>When off, the selected item is only placed on the clipboard.</description>
+    </key>
+    <key name="remember-position" type="b">
+      <default>true</default>
+      <summary>Re-open on the last pasted item</summary>
+    </key>
+    <key name="wrap-around" type="b">
+      <default>true</default>
+      <summary>Wrap from the last item back to the first</summary>
+    </key>
+    <key name="move-to-top" type="b">
+      <default>false</default>
+      <summary>Move a pasted item to the top of the history</summary>
+    </key>
+    <key name="paste-delay" type="i">
+      <range min="0" max="2000"/>
+      <default>150</default>
+      <summary>Delay in milliseconds before the paste keystroke is sent</summary>
+    </key>
+    <key name="terminal-apps" type="as">
+      <default>['gnome-terminal', 'org.gnome.console', 'kgx', 'ptyxis', 'alacritty', 'kitty', 'tilix', 'xterm', 'konsole', 'foot', 'wezterm', 'urxvt', 'terminator', 'terminology', 'ghostty', 'blackbox', 'st-256color']</default>
+      <summary>Apps that receive Ctrl+Shift+V instead of Ctrl+V</summary>
+    </key>
+
+    <!-- Appearance -->
+    <key name="popup-position" type="s">
+      <choices>
+        <choice value="top"/>
+        <choice value="center"/>
+      </choices>
+      <default>'top'</default>
+      <summary>Where the popup appears</summary>
+    </key>
+    <key name="preview-lines" type="i">
+      <range min="1" max="12"/>
+      <default>4</default>
+      <summary>Lines of the selected item shown in the popup</summary>
+    </key>
+    <key name="show-neighbors" type="b">
+      <default>true</default>
+      <summary>Show the previous and next items around the selection</summary>
+    </key>
+    <key name="show-hints" type="b">
+      <default>true</default>
+      <summary>Show the key hints at the bottom of the popup</summary>
+    </key>
+    <key name="show-indicator" type="b">
+      <default>true</default>
+      <summary>Show an icon in the top bar with recent items</summary>
+    </key>
+    <key name="indicator-items" type="i">
+      <range min="1" max="50"/>
+      <default>10</default>
+      <summary>Number of recent items in the top bar menu</summary>
+    </key>
+
+    <!-- Internal: incremented by the preferences window to request clearing history -->
+    <key name="clear-history-request" type="i">
+      <default>0</default>
+      <summary>Internal</summary>
+    </key>
+  </schema>
+</schemalist>
