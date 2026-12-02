@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.1.1
+
+- Fix: holding the shortcut (key repeat) made the rolling wheel fall behind until the popup looked empty. The wheel now stays at most one row behind and speeds up to match key repeat.
+
 ## 1.1
 
 - **Rolling wheel:** items roll past like a turning wheel as you step through them (Appearance → Rolling animation, on by default). It shows one line per item; turn it off for the multi-line preview.

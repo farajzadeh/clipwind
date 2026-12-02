@@ -232,6 +232,17 @@ class ClipwindPopup {
         const R = this._rowH;
         const centerTop = span * R;
 
+        // While a key is held, steps come faster than a full roll: shorten each
+        // roll to the repeat interval so the wheel keeps up instead of lagging
+        let duration = DRUM_DURATION;
+        if (delta !== 0) {
+            const now = GLib.get_monotonic_time();
+            const since = (now - (this._lastRoll ?? 0)) / 1000;
+            this._lastRoll = now;
+            if (since < DRUM_DURATION)
+                duration = Math.max(since, 50);
+        }
+
         this._drum.height = (2 * span + 1) * R;
         this._band.set_position(0, centerTop);
         this._band.set_size(this._drumW, R);
@@ -257,7 +268,8 @@ class ClipwindPopup {
 
             // Start from where this item is on screen right now (also mid-roll),
             // then roll into place
-            const start = label.translation_y + delta * R;
+            // Never more than one row behind, or rows drift out of view
+            const start = Math.max(-R, Math.min(R, label.translation_y + delta * R));
             label.remove_all_transitions();
             const target = this._depth(offset, span);
             if (delta === 0 || !this.actor.opacity) {
@@ -270,7 +282,7 @@ class ClipwindPopup {
             label.ease({
                 translation_y: 0,
                 ...target,
-                duration: DRUM_DURATION,
+                duration,
                 mode: Clutter.AnimationMode.EASE_OUT_CUBIC,
             });
         }

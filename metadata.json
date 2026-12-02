@@ -2,7 +2,7 @@
   "uuid": "clipwind@farajzadeh",
   "name": "Clipwind",
   "description": "Alt+Tab for your clipboard.\n\nHold Ctrl+Super and tap V to flick back through everything you copied, then release to paste. Use the arrow keys to move both ways, or press S to search your whole history.\n\nFeatures: paste on release (Ctrl+Shift+V in terminals), remembers your last position, search with highlighted matches, skips passwords marked by password managers, ignored apps, history saved across logins, optional top bar menu, and a settings window for everything.",
-  "version-name": "1.1",
+  "version-name": "1.1.1",
   "shell-version": ["46"],
   "url": "https://github.com/farajzadeh/clipwind",
   "settings-schema": "org.gnome.shell.extensions.clipwind"
