@@ -442,7 +442,7 @@ export default class Clipwind extends Extension {
         this.settings = this.getSettings();
         this.history = [];
 
-        this._lastText = null;           // last text seen on / put on the clipboard
+        this._settingClipboard = false;  // true while Clipwind itself sets the clipboard
         this._lastSelectedText = null;   // remembered position for the next open
         this._index = 0;
         this._cycling = false;
@@ -466,7 +466,9 @@ export default class Clipwind extends Extension {
         // React to clipboard changes instead of polling
         this._selection = global.display.get_selection();
         this._ownerChangedId = this._selection.connect('owner-changed', (_sel, type) => {
-            if (type === Meta.SelectionType.SELECTION_CLIPBOARD)
+            // Skip the change Clipwind just made itself; anything else is a real copy,
+            // even if it is the same text again
+            if (type === Meta.SelectionType.SELECTION_CLIPBOARD && !this._settingClipboard)
                 this._readClipboard();
         });
 
@@ -554,11 +556,10 @@ export default class Clipwind extends Extension {
             return;
 
         clipboard.get_text(St.ClipboardType.CLIPBOARD, (_cb, text) => {
-            if (!this.history || !text || text === this._lastText)
+            if (!this.history || !text)
                 return;
             if (this.settings.get_boolean('skip-whitespace') && !text.trim())
                 return;
-            this._lastText = text;
             this._add(text);
         });
     }
@@ -569,6 +570,8 @@ export default class Clipwind extends Extension {
         this.history.unshift(text);
         this._trim();
         this._saveHistory();
+        // A fresh copy is what you most likely want next: start from the top again
+        this._lastSelectedText = null;
     }
 
     _moveToTop(text) {
@@ -583,8 +586,13 @@ export default class Clipwind extends Extension {
     }
 
     _setClipboard(text) {
-        this._lastText = text;
-        St.Clipboard.get_default().set_text(St.ClipboardType.CLIPBOARD, text);
+        // owner-changed is emitted synchronously from set_text, so the flag covers it
+        this._settingClipboard = true;
+        try {
+            St.Clipboard.get_default().set_text(St.ClipboardType.CLIPBOARD, text);
+        } finally {
+            this._settingClipboard = false;
+        }
     }
 
     // ── Persistence ───────────────────────────────────────────────────────────

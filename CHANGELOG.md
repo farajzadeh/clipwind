@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.2
+
+- Copying something new resets the position: the next Ctrl+Super+V starts at the top, on your new copy. Pasting from Clipwind still remembers where you were.
+- Copying text that is already in the history (even the item you just pasted) now counts as a new copy and moves it to the top.
+
 ## 1.1.1
 
 - Fix: holding the shortcut (key repeat) made the rolling wheel fall behind until the popup looked empty. The wheel now stays at most one row behind and speeds up to match key repeat.

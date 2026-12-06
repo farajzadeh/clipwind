@@ -17,7 +17,7 @@ Inspired by [Flycut](https://github.com/TermiT/Flycut) on macOS.
 - **Arrow keys.** While holding the modifiers, use `←` / `→` (or `↑` / `↓`) to move both ways. `Home` / `End` jump to the newest or oldest item, and `Shift` + shortcut goes backwards.
 - **Search.** Press `S` while the popup is open (or pick *Search history…* in the top bar menu) and type to filter your whole history. Matches are highlighted. Several words must all match, in any order, and Persian text works too.
 - **Type to search** (optional). With this on, the popup stays open after you let go: just start typing to search, and press `Enter` to paste.
-- **Remembers where you were.** The next time you open it, it starts on the item you pasted last.
+- **Remembers where you were.** The next time you open it, it starts on the item you pasted last. Copy something new and it starts from the top again, on your new copy.
 - **Pastes into terminals.** Terminals get `Ctrl+Shift+V` and every other app gets `Ctrl+V`. The list of terminal apps can be changed.
 - **Works with any keyboard layout.** The paste is sent as the physical keys, so it works with any layout (for example `us` and `ir`).
 - **Privacy.** Skips secrets that password managers mark as such (KeePassXC and others), and never records copies made in apps you choose to ignore.
@@ -79,7 +79,7 @@ Install the new version the same way, then log out and back in.
 
 | Keys | What happens |
 | --- | --- |
-| `Ctrl` + `Super` + `V` | Open the popup on the newest item (or on the last item you pasted) |
+| `Ctrl` + `Super` + `V` | Open the popup on the newest item (or on the last item you pasted, if you haven't copied anything since) |
 | keep holding, tap `V` again | Next (older) item |
 | `→` / `↓` | Next (older) item |
 | `←` / `↑` | Previous (newer) item |

@@ -44,7 +44,7 @@ export default class ClipwindPrefs extends ExtensionPreferences {
         behaviour.add(typeToSearch);
         behaviour.add(this._pasteOnReleaseRow(settings));
         behaviour.add(switchRow(settings, 'remember-position', 'Remember position',
-            'Re-open on the item you pasted last'));
+            'Re-open on the item you pasted last, until you copy something new'));
         behaviour.add(switchRow(settings, 'wrap-around', 'Wrap around',
             'Going past the oldest item jumps back to the newest'));
         behaviour.add(switchRow(settings, 'move-to-top', 'Move pasted item to top',

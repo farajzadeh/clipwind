@@ -45,7 +45,7 @@
     </key>
     <key name="remember-position" type="b">
       <default>true</default>
-      <summary>Re-open on the last pasted item</summary>
+      <summary>Re-open on the last pasted item (until something new is copied)</summary>
     </key>
     <key name="wrap-around" type="b">
       <default>true</default>
