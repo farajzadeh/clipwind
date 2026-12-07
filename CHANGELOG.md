@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- History is loaded and saved in the background, so GNOME Shell never waits on the disk. Saves are batched and written one at a time.
+- The popup releases all of its references when it closes, and the extension does the same when it is turned off.
+
 ## 1.2
 
 - Copying something new resets the position: the next Ctrl+Super+V starts at the top, on your new copy. Pasting from Clipwind still remembers where you were.

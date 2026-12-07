@@ -5,6 +5,7 @@ import GObject from 'gi://GObject';
 import St from 'gi://St';
 import Clutter from 'gi://Clutter';
 import GLib from 'gi://GLib';
+import Gio from 'gi://Gio';
 import Meta from 'gi://Meta';
 import Shell from 'gi://Shell';
 
@@ -364,7 +365,21 @@ class ClipwindPopup {
     }
 
     destroy() {
+        // Destroying the box destroys every child; drop our references to them too
         this.actor.destroy();
+        this.actor = null;
+        this.entry = null;
+        this._counter = null;
+        this._meta = null;
+        this._prev = null;
+        this._item = null;
+        this._next = null;
+        this._hint = null;
+        this._drum = null;
+        this._band = null;
+        this._rows = [];
+        this._results = null;
+        this._settings = null;
     }
 }
 
@@ -457,11 +472,22 @@ export default class Clipwind extends Extension {
         this._lastStepTime = -1;
         this._indicator = null;
 
+        // History file IO is asynchronous so the shell never waits on the disk
+        this._historyFile = Gio.File.new_for_path(HISTORY_FILE);
+        this._ioCancellable = new Gio.Cancellable();
+        this._historyLoaded = false;
+        this._saving = false;      // a write is in flight
+        this._saveQueued = false;  // history changed while it was in flight
+        this._saveTimeoutId = 0;
+        this._deleteAfterSave = false;
+
         this._vkb = Clutter.get_default_backend().get_default_seat()
             .create_virtual_device(Clutter.InputDeviceType.KEYBOARD_DEVICE);
 
         if (this.settings.get_boolean('save-history'))
             this._loadHistory();
+        else
+            this._historyLoaded = true;
 
         // React to clipboard changes instead of polling
         this._selection = global.display.get_selection();
@@ -516,6 +542,18 @@ export default class Clipwind extends Extension {
         this._indicator?.destroy();
         this._indicator = null;
 
+        // Flush a pending save (it finishes in the background), stop any load
+        const unsaved = this._saveTimeoutId || this._saveQueued;
+        if (this._saveTimeoutId) {
+            GLib.source_remove(this._saveTimeoutId);
+            this._saveTimeoutId = 0;
+        }
+        if (unsaved && this._historyLoaded && this.settings.get_boolean('save-history'))
+            this._writeHistory(this._historyFile, JSON.stringify(this.history));
+        this._ioCancellable.cancel();
+        this._ioCancellable = null;
+        this._historyFile = null;
+
         this._selection = null;
         this._vkb = null;
         this.history = null;
@@ -533,6 +571,12 @@ export default class Clipwind extends Extension {
 
     clearHistory() {
         this._cancel();
+        if (!this._historyLoaded) {
+            // Stop the load so it doesn't bring the old items back
+            this._ioCancellable.cancel();
+            this._ioCancellable = new Gio.Cancellable();
+            this._historyLoaded = true;
+        }
         this.history = [];
         this._lastSelectedText = null;
         this._deleteHistoryFile();
@@ -598,32 +642,110 @@ export default class Clipwind extends Extension {
     // ── Persistence ───────────────────────────────────────────────────────────
 
     _loadHistory() {
-        try {
-            const [ok, contents] = GLib.file_get_contents(HISTORY_FILE);
-            if (ok) {
+        this._historyFile.load_contents_async(this._ioCancellable, (file, res) => {
+            let loaded = [];
+            try {
+                const [, contents] = file.load_contents_finish(res);
                 const parsed = JSON.parse(new TextDecoder().decode(contents));
                 if (Array.isArray(parsed))
-                    this.history = parsed.filter(t => typeof t === 'string');
-                this._trim();
+                    loaded = parsed.filter(t => typeof t === 'string');
+            } catch (e) {
+                if (e.matches?.(Gio.IOErrorEnum, Gio.IOErrorEnum.CANCELLED))
+                    return;
+                // Missing or unreadable file: start empty
             }
-        } catch (_e) {
-            this.history = [];
-        }
+            // Keep anything copied while the file was loading, newest first
+            const seen = new Set(this.history);
+            this.history = [...this.history, ...loaded.filter(t => !seen.has(t))];
+            this._trim();
+            this._historyLoaded = true;
+            if (this._saveQueued) {
+                this._saveQueued = false;
+                this._saveHistory();
+            }
+        });
     }
 
+    // Saves are batched and written one at a time, never blocking the shell
     _saveHistory() {
         if (!this.settings.get_boolean('save-history'))
             return;
-        try {
-            GLib.mkdir_with_parents(GLib.path_get_dirname(HISTORY_FILE), 0o700);
-            GLib.file_set_contents(HISTORY_FILE, JSON.stringify(this.history));
-        } catch (e) {
-            logError(e, 'Clipwind: could not save history');
+        this._deleteAfterSave = false;
+        if (!this._historyLoaded) {
+            // Don't overwrite the file before it has been read
+            this._saveQueued = true;
+            return;
         }
+        if (this._saveTimeoutId)
+            return;
+        this._saveTimeoutId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 500, () => {
+            this._saveTimeoutId = 0;
+            this._flushHistory();
+            return GLib.SOURCE_REMOVE;
+        });
+    }
+
+    _flushHistory() {
+        if (this._saving) {
+            this._saveQueued = true;
+            return;
+        }
+        this._saving = true;
+        this._writeHistory(this._historyFile, JSON.stringify(this.history), () => {
+            this._saving = false;
+            if (!this._historyFile)  // disabled meanwhile; disable() wrote the rest
+                return;
+            if (this._deleteAfterSave) {
+                this._deleteAfterSave = false;
+                this._deleteHistoryFile();
+            } else if (this._saveQueued) {
+                this._saveQueued = false;
+                this._flushHistory();
+            }
+        });
+    }
+
+    // Static-style helper: uses no extension state, so it can finish after disable()
+    _writeHistory(file, json, done = null) {
+        const write = () => file.replace_contents_bytes_async(
+            new GLib.Bytes(new TextEncoder().encode(json)),
+            null, false, Gio.FileCreateFlags.PRIVATE, null,
+            (f, res) => {
+                try {
+                    f.replace_contents_finish(res);
+                } catch (e) {
+                    logError(e, 'Clipwind: could not save history');
+                }
+                done?.();
+            });
+        file.get_parent().make_directory_async(GLib.PRIORITY_DEFAULT, null, (dir, res) => {
+            try {
+                dir.make_directory_finish(res);
+            } catch (_e) {
+                // Already exists (or will fail in the write, which logs it)
+            }
+            write();
+        });
     }
 
     _deleteHistoryFile() {
-        GLib.unlink(HISTORY_FILE);
+        if (this._saveTimeoutId) {
+            GLib.source_remove(this._saveTimeoutId);
+            this._saveTimeoutId = 0;
+        }
+        this._saveQueued = false;
+        if (this._saving) {
+            // Delete once the write in flight has finished, or it would recreate the file
+            this._deleteAfterSave = true;
+            return;
+        }
+        this._historyFile.delete_async(GLib.PRIORITY_DEFAULT, null, (file, res) => {
+            try {
+                file.delete_finish(res);
+            } catch (_e) {
+                // Nothing to delete
+            }
+        });
     }
 
     // ── Cycling ───────────────────────────────────────────────────────────────
