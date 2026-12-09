@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Clipwind</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <div id="card" class="card hidden">
+    <header>
+      <span id="counter" class="counter"></span>
+      <span id="meta" class="meta"></span>
+    </header>
+
+    <div id="drum" class="drum">
+      <div class="band"></div>
+    </div>
+
+    <div id="search" class="search hidden">
+      <input id="query" type="text" placeholder="Search clipboard…" autocomplete="off" spellcheck="false">
+      <ol id="results" class="results"></ol>
+      <p id="empty" class="empty hidden">No matches</p>
+    </div>
+
+    <footer id="hint" class="hint"></footer>
+  </div>
+  <script src="popup.js"></script>
+</body>
+</html>

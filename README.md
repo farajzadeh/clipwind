@@ -10,6 +10,8 @@ Hold **Ctrl + Super**, tap **V** to step back through what you copied, and let g
 
 Inspired by [Flycut](https://github.com/TermiT/Flycut) on macOS.
 
+> **Not on GNOME?** The [Clipwind app](app/README.md) brings the same thing to KDE Plasma, XFCE, Cinnamon, MATE, Sway, Hyprland and macOS.
+
 ## Features
 
 - **Hold, tap, release.** Each tap of the shortcut goes one item further back. Releasing the modifiers pastes the selected item into the focused app.

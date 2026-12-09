@@ -1,0 +1,66 @@
+name: App release
+
+# Push a tag like app-v0.1.0 to build the app for Linux and macOS and publish
+# a GitHub release with the installers. (v1.x tags are the GNOME extension.)
+on:
+  push:
+    tags: ["app-v*"]
+  workflow_dispatch:
+
+jobs:
+  build:
+    permissions:
+      contents: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: ubuntu-22.04 # older glibc: the AppImage and .deb run on more distros
+            args: ""
+          - platform: macos-latest
+            args: "--target universal-apple-darwin" # Apple Silicon and Intel
+    runs-on: ${{ matrix.platform }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install system libraries
+        if: startsWith(matrix.platform, 'ubuntu')
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev \
+            librsvg2-dev libgtk-layer-shell-dev libxdo-dev libssl-dev patchelf
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ startsWith(matrix.platform, 'macos') && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: app/src-tauri -> target
+
+      - name: Install Tauri CLI
+        working-directory: app
+        run: npm ci
+
+      - uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          projectPath: app
+          tagName: ${{ github.ref_name }}
+          releaseName: "Clipwind app ${{ github.ref_name }}"
+          releaseBody: |
+            Clipwind as a standalone app for Linux desktops other than GNOME, and for macOS.
+            On GNOME, use the GNOME Shell extension instead.
+
+            **Linux:** `.deb` (Debian, Ubuntu, Mint), `.rpm` (Fedora, openSUSE) or `.AppImage` (any distro).
+            **macOS:** `.dmg` (Apple Silicon and Intel).
+
+            Setup and permissions: https://github.com/farajzadeh/clipwind/blob/main/app/README.md
+          releaseDraft: false
+          prerelease: true
+          args: ${{ matrix.args }}

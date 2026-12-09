@@ -1,0 +1,14 @@
+# Clipwind: hold-to-paste on Wayland desktops other than GNOME.
+#
+# Gives the user at the computer (the active local session) access to:
+#   - keyboards, so Clipwind can see when you let go of Ctrl+Super
+#   - /dev/uinput, so Clipwind can press Ctrl+V for you
+#
+# Note: any program you run can then read your keystrokes. Only install this
+# if you are fine with that. Install with:
+#   sudo cp /usr/share/clipwind/70-clipwind.rules /etc/udev/rules.d/
+#   sudo udevadm control --reload && sudo udevadm trigger
+# then log out and back in.
+
+SUBSYSTEM=="input", KERNEL=="event*", ENV{ID_INPUT_KEYBOARD}=="1", TAG+="uaccess"
+KERNEL=="uinput", SUBSYSTEM=="misc", TAG+="uaccess", OPTIONS+="static_node=uinput"
