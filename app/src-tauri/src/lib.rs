@@ -273,6 +273,13 @@ fn detect_platform() -> Platform {
     if cfg!(target_os = "macos") {
         return Platform::MacOs;
     }
+    // Override for testing and troubleshooting: x11, evdev or basic
+    match std::env::var("CLIPWIND_BACKEND").as_deref() {
+        Ok("x11") => return Platform::X11,
+        Ok("evdev") => return Platform::WaylandEvdev,
+        Ok("basic") => return Platform::WaylandBasic,
+        _ => {}
+    }
     let wayland = std::env::var("XDG_SESSION_TYPE").is_ok_and(|t| t == "wayland")
         || (std::env::var_os("WAYLAND_DISPLAY").is_some() && std::env::var_os("DISPLAY").is_none());
     if !wayland {
@@ -289,6 +296,22 @@ fn make_paster(platform: Platform) -> Box<dyn Paster> {
     #[cfg(target_os = "linux")]
     {
         use paste::uinput::{UinputPaster, WtypePaster};
+        // Override for testing and troubleshooting: x11, uinput, wtype or copy
+        match std::env::var("CLIPWIND_PASTE").as_deref() {
+            Ok("copy") => return Box::new(paste::CopyOnly),
+            Ok("wtype") => return Box::new(WtypePaster),
+            Ok("x11") => {
+                if let Ok(p) = paste::x11::X11Paster::new() {
+                    return Box::new(p);
+                }
+            }
+            Ok("uinput") => {
+                if let Ok(p) = UinputPaster::new() {
+                    return Box::new(p);
+                }
+            }
+            _ => {}
+        }
         match platform {
             Platform::X11 => match paste::x11::X11Paster::new() {
                 Ok(p) => return Box::new(p),

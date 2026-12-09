@@ -35,7 +35,9 @@
     ],
     "linux": {
       "deb": {
-        "depends": [],
+        "depends": [
+          "libgtk-layer-shell0"
+        ],
         "files": {
           "/usr/share/clipwind/70-clipwind.rules": "../linux/70-clipwind.rules"
         }
@@ -43,7 +45,10 @@
       "rpm": {
         "files": {
           "/usr/share/clipwind/70-clipwind.rules": "../linux/70-clipwind.rules"
-        }
+        },
+        "depends": [
+          "gtk-layer-shell"
+        ]
       }
     },
     "macOS": {

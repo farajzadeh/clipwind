@@ -4,12 +4,24 @@
 
 use super::Sink;
 use crate::engine::{Event, Key, Mod};
-use core_foundation::runloop::CFRunLoop;
+use core_foundation::base::TCFType;
+use core_foundation::runloop::{kCFRunLoopCommonModes, CFRunLoop};
 use core_graphics::event::{
     CGEventFlags, CGEventTap, CGEventTapLocation, CGEventTapOptions, CGEventTapPlacement, CGEventType,
     CallbackResult, EventField,
 };
 use std::cell::Cell;
+use std::ffi::c_void;
+use std::sync::atomic::{AtomicPtr, Ordering};
+
+extern "C" {
+    fn CGEventTapEnable(tap: *mut c_void, enable: bool);
+}
+
+/// The tap's mach port, so the callback can switch the tap back on: macOS
+/// disables a tap whose callback is too slow, and would otherwise leave the
+/// shortcut dead until the app restarts
+static TAP_PORT: AtomicPtr<c_void> = AtomicPtr::new(std::ptr::null_mut());
 
 /// macOS virtual key code (kVK_ANSI_*) for a letter or digit
 pub fn keycode_for(c: char) -> Option<i64> {
@@ -57,47 +69,59 @@ pub fn start(trigger_char: char, sink: Sink) -> Result<(), String> {
         .spawn(move || {
             // Modifier state from the last FlagsChanged event
             let flags_cell = Cell::new(CGEventFlags::empty());
-            let result = CGEventTap::with_enabled(
+            let tap = CGEventTap::new(
                 CGEventTapLocation::Session,
                 CGEventTapPlacement::HeadInsertEventTap,
                 CGEventTapOptions::Default,
                 vec![CGEventType::KeyDown, CGEventType::KeyUp, CGEventType::FlagsChanged],
-                |_proxy, etype, event| {
-                    match etype {
-                        CGEventType::FlagsChanged => {
-                            let now = event.get_flags();
-                            let before = flags_cell.get();
-                            for (m, f) in MODS {
-                                if now.contains(f) != before.contains(f) {
-                                    sink(Event { key: Key::Mod(m), down: now.contains(f) });
-                                }
+                move |_proxy, etype, event| match etype {
+                    CGEventType::FlagsChanged => {
+                        let now = event.get_flags();
+                        let before = flags_cell.get();
+                        for (m, f) in MODS {
+                            if now.contains(f) != before.contains(f) {
+                                sink(Event { key: Key::Mod(m), down: now.contains(f) });
                             }
-                            flags_cell.set(now);
+                        }
+                        flags_cell.set(now);
+                        CallbackResult::Keep
+                    }
+                    CGEventType::KeyDown | CGEventType::KeyUp => {
+                        let code = event.get_integer_value_field(EventField::KEYBOARD_EVENT_KEYCODE);
+                        let fb = sink(Event { key: key_for(code, trigger), down: matches!(etype, CGEventType::KeyDown) });
+                        if fb.consume {
+                            CallbackResult::Drop
+                        } else {
                             CallbackResult::Keep
                         }
-                        CGEventType::KeyDown | CGEventType::KeyUp => {
-                            let code = event.get_integer_value_field(EventField::KEYBOARD_EVENT_KEYCODE);
-                            let fb = sink(Event { key: key_for(code, trigger), down: etype == CGEventType::KeyDown });
-                            if fb.consume {
-                                CallbackResult::Drop
-                            } else {
-                                CallbackResult::Keep
-                            }
-                        }
-                        _ => CallbackResult::Keep,
                     }
-                },
-                || {
-                    let _ = tx.send(Ok(()));
-                    CFRunLoop::run_current()
+                    CGEventType::TapDisabledByTimeout | CGEventType::TapDisabledByUserInput => {
+                        log::warn!("macOS paused the event tap; turning it back on");
+                        let port = TAP_PORT.load(Ordering::SeqCst);
+                        if !port.is_null() {
+                            unsafe { CGEventTapEnable(port, true) };
+                        }
+                        CallbackResult::Keep
+                    }
+                    _ => CallbackResult::Keep,
                 },
             );
-            if result.is_err() {
+            let Ok(tap) = tap else {
                 let _ = tx.send(Err(
                     "Clipwind needs the Accessibility permission (System Settings → Privacy & Security → Accessibility)"
                         .into(),
                 ));
-            }
+                return;
+            };
+            TAP_PORT.store(tap.mach_port().as_concrete_TypeRef() as *mut c_void, Ordering::SeqCst);
+            let Ok(source) = tap.mach_port().create_runloop_source(0) else {
+                let _ = tx.send(Err("could not attach the event tap".into()));
+                return;
+            };
+            CFRunLoop::get_current().add_source(&source, unsafe { kCFRunLoopCommonModes });
+            tap.enable();
+            let _ = tx.send(Ok(()));
+            CFRunLoop::run_current();
         })
         .map_err(|e| e.to_string())?;
     rx.recv().unwrap_or(Err("event tap thread ended".into()))
