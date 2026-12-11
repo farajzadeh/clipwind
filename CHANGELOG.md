@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Images:** screenshots and copied pictures join the history and are previewed in the popup, then pasted back in their original format. They are saved under their content hash in `~/.local/share/clipwind/images`, readable only by you, and deleted once they leave the history. *History → Keep images* turns this off.
 - History is loaded and saved in the background, so GNOME Shell never waits on the disk. Saves are batched and written one at a time.
 - The popup releases all of its references when it closes, and the extension does the same when it is turned off.
 

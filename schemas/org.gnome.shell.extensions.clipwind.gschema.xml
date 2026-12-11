@@ -20,6 +20,11 @@
       <default>true</default>
       <summary>Keep history across logins</summary>
     </key>
+    <key name="save-images" type="b">
+      <default>true</default>
+      <summary>Keep copied images</summary>
+      <description>Screenshots and copied pictures join the history. Their files are kept in ~/.local/share/clipwind/images.</description>
+    </key>
     <key name="remove-duplicates" type="b">
       <default>true</default>
       <summary>Copying an existing item moves it to the top instead of adding a duplicate</summary>

@@ -22,10 +22,15 @@ Inspired by [Flycut](https://github.com/TermiT/Flycut) on macOS.
 - **Remembers where you were.** The next time you open it, it starts on the item you pasted last. Copy something new and it starts from the top again, on your new copy.
 - **Pastes into terminals.** Terminals get `Ctrl+Shift+V` and every other app gets `Ctrl+V`. The list of terminal apps can be changed.
 - **Works with any keyboard layout.** The paste is sent as the physical keys, so it works with any layout (for example `us` and `ir`).
+- **Images too.** Screenshots and copied pictures (PNG, JPEG, WebP, GIF, BMP, TIFF) join the history. The selected one is previewed in the popup and pasted back in its original format. A copy that also carries text, like a spreadsheet range, is kept as text. The [Clipwind app](app/README.md) for other desktops does not keep images yet.
 - **Privacy.** Skips secrets that password managers mark as such (KeePassXC and others), and never records copies made in apps you choose to ignore.
 - **Saved history.** History is kept after you log out, unless you turn that off. Duplicates are merged and empty copies are skipped.
 - **Top bar menu** (optional) with recent items, *Clear history* and *Settings*.
 - **Everything is configurable** in a standard GNOME settings window.
+
+<p align="center">
+  <img src="docs/images.gif" alt="Tapping V steps through history mixing text and images, each image previewed in the popup; releasing pastes the selected image into the document" width="880">
+</p>
 
 ## Requirements
 

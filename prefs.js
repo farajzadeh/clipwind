@@ -74,6 +74,8 @@ export default class ClipwindPrefs extends ExtensionPreferences {
             'Number of items to remember', 5, 1000, 5));
         storage.add(switchRow(settings, 'save-history', 'Keep history after logout',
             'Saved to ~/.local/share/clipwind/history.json'));
+        storage.add(switchRow(settings, 'save-images', 'Keep images',
+            'Screenshots and copied pictures, saved in ~/.local/share/clipwind/images'));
         storage.add(switchRow(settings, 'remove-duplicates', 'Remove duplicates',
             'Copying an existing item moves it to the top'));
         storage.add(switchRow(settings, 'skip-whitespace', 'Skip empty copies',

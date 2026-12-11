@@ -6,6 +6,7 @@ import St from 'gi://St';
 import Clutter from 'gi://Clutter';
 import GLib from 'gi://GLib';
 import Gio from 'gi://Gio';
+import GdkPixbuf from 'gi://GdkPixbuf';
 import Meta from 'gi://Meta';
 import Shell from 'gi://Shell';
 
@@ -14,12 +15,31 @@ import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as PanelMenu from 'resource:///org/gnome/shell/ui/panelMenu.js';
 import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
 
-const HISTORY_FILE = GLib.build_filenamev([
-    GLib.get_user_data_dir(), 'clipwind', 'history.json',
-]);
+const DATA_DIR = GLib.build_filenamev([GLib.get_user_data_dir(), 'clipwind']);
+const HISTORY_FILE = GLib.build_filenamev([DATA_DIR, 'history.json']);
+const IMAGES_DIR = GLib.build_filenamev([DATA_DIR, 'images']);
 
 // Mime types password managers set on secrets (KeePassXC, KDE, …)
 const SECRET_MIME_TYPES = ['x-kde-passwordManagerHint'];
+
+// A copy offering text is kept as text even when it also offers a picture of
+// itself (a spreadsheet range, a slide), so images are only taken from copies
+// without any of these
+const TEXT_MIME_TYPES = ['text/plain;charset=utf-8', 'text/plain', 'UTF8_STRING', 'STRING', 'TEXT'];
+
+// Image formats taken from the clipboard, most preferred first, with the
+// extension their file is saved under
+const IMAGE_FORMATS = [
+    ['image/png', 'png'],
+    ['image/jpeg', 'jpg'],
+    ['image/webp', 'webp'],
+    ['image/gif', 'gif'],
+    ['image/bmp', 'bmp'],
+    ['image/tiff', 'tiff'],
+];
+const MAX_IMAGE_BYTES = 32 * 1024 * 1024;
+const IMAGE_FILE_NAME = /^[0-9a-f]{64}\.[a-z]+$/;
+const PREVIEW_IMAGE_HEIGHT = 240;   // logical px
 
 const HELD_MODIFIERS =
     Clutter.ModifierType.CONTROL_MASK |
@@ -96,11 +116,71 @@ function highlight(text, terms, max) {
         esc(line.slice(at + term.length));
 }
 
-function describe(text) {
-    const lines = text.split('\n').length;
-    const chars = [...text].length;
+// ── History items ─────────────────────────────────────────────────────────────
+
+// A history item is either a string (text) or an image record:
+// {image: '<sha256>.<ext>', mime, width, height, size}, its bytes in IMAGES_DIR
+function isImage(item) {
+    return typeof item === 'object' && item !== null;
+}
+
+function isValidItem(item) {
+    if (typeof item === 'string')
+        return true;
+    // The file name is joined to IMAGES_DIR, so it must not be able to leave it
+    return isImage(item) && typeof item.image === 'string' && IMAGE_FILE_NAME.test(item.image) &&
+        IMAGE_FORMATS.some(([mime]) => mime === item.mime) &&
+        item.width > 0 && item.height > 0;
+}
+
+function sameItem(a, b) {
+    return a === b || (isImage(a) && isImage(b) && a.image === b.image);
+}
+
+function itemKey(item) {
+    return isImage(item) ? `image:${item.image}` : `text:${item}`;
+}
+
+function imageFile(item) {
+    return Gio.File.new_for_path(GLib.build_filenamev([IMAGES_DIR, item.image]));
+}
+
+function formatName(mime) {
+    return mime.slice('image/'.length).toUpperCase();
+}
+
+// What the wheel, the neighbours, the top bar menu and search show for an item
+function itemText(item) {
+    return isImage(item)
+        ? `🖼  Image ${item.width} × ${item.height} ${formatName(item.mime)}`
+        : item;
+}
+
+function formatBytes(n) {
+    if (n < 1024)
+        return `${n} B`;
+    if (n < 1024 * 1024)
+        return `${Math.round(n / 1024)} KB`;
+    return `${(n / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function describe(item) {
+    if (isImage(item))
+        return `${item.width} × ${item.height} · ${formatName(item.mime)} · ${formatBytes(item.size)}`;
+    const lines = item.split('\n').length;
+    const chars = [...item].length;
     return `${chars} char${chars === 1 ? '' : 's'}` +
         (lines > 1 ? ` · ${lines} lines` : '');
+}
+
+function deleteQuietly(file) {
+    file.delete_async(GLib.PRIORITY_LOW, null, (f, res) => {
+        try {
+            f.delete_finish(res);
+        } catch (_e) {
+            // Already gone
+        }
+    });
 }
 
 // ── Popup ─────────────────────────────────────────────────────────────────────
@@ -135,6 +215,11 @@ class ClipwindPopup {
         this._item = new St.Label({style_class: 'cw-item'});
         this._next = new St.Label({style_class: 'cw-neighbor'});
         this._hint = new St.Label({style_class: 'cw-hint'});
+        this._image = new St.Widget({
+            style_class: 'cw-image',
+            x_align: Clutter.ActorAlign.CENTER,
+            visible: false,
+        });
 
         // Rolling drum: one-line rows on a cylinder, the selection band stays put
         const scale = St.ThemeContext.get_for_stage(global.stage).scale_factor;
@@ -182,6 +267,7 @@ class ClipwindPopup {
         this.actor.add_child(this._item);
         this.actor.add_child(this._next);
         this.actor.add_child(this._drum);
+        this.actor.add_child(this._image);
         this.actor.add_child(this._hint);
 
         Main.layoutManager.uiGroup.add_child(this.actor);
@@ -190,16 +276,20 @@ class ClipwindPopup {
     // `delta` is how far the selection just moved; the drum rolls by that much
     update(history, index, wrap, delta = 0) {
         const n = history.length;
-        const text = history[index] ?? '';
+        const item = history[index] ?? '';
 
         this._counter.text = `${index + 1} / ${n}`;
-        this._meta.text = describe(text);
+        this._meta.text = describe(item);
         this._hint.text = this._cycleHint();
         this._hint.visible = this._settings.get_boolean('show-hints');
 
         const animated = this._settings.get_boolean('animation');
         this._drum.visible = animated;
-        this._prev.visible = this._item.visible = this._next.visible = !animated;
+        this._prev.visible = this._next.visible = !animated;
+        this._item.visible = !animated && !isImage(item);
+        // Under the wheel, or in the selected item's place between its neighbours
+        this.actor.set_child_above_sibling(this._image, animated ? this._drum : this._item);
+        this._showImage(isImage(item) ? item : null);
         if (animated) {
             this._updateDrum(history, index, wrap, delta);
             this._place();
@@ -207,7 +297,7 @@ class ClipwindPopup {
         }
 
         const lines = this._settings.get_int('preview-lines');
-        this._item.text = preview(text, lines) || ' ';
+        this._item.text = isImage(item) ? ' ' : preview(item, lines) || ' ';
 
         const neighbors = this._settings.get_boolean('show-neighbors') && n > 1;
         const at = i => (wrap ? history[(i + n) % n] : history[i]);
@@ -261,7 +351,7 @@ class ClipwindPopup {
                 item = history[((i % n) + n) % n];
             else if (!wrap && i >= 0 && i < n)
                 item = history[i];
-            label.text = item !== null ? oneLine(item, PREVIEW_COLUMNS + 4) : '';
+            label.text = item !== null ? oneLine(itemText(item), PREVIEW_COLUMNS + 4) : '';
 
             const [, h] = label.get_preferred_height(-1);
             label.set_size(this._drumW, h);
@@ -304,6 +394,7 @@ class ClipwindPopup {
     enterSearch() {
         this._drum.visible = false;
         this._prev.visible = this._item.visible = this._next.visible = false;
+        this._image.visible = false;
         this.entry.visible = this._results.visible = true;
         this._hint.text = '↑  ↓  select      enter  paste      esc  cancel';
         this.entry.clutter_text.grab_key_focus();
@@ -330,7 +421,7 @@ class ClipwindPopup {
                 const label = new St.Label({
                     style_class: i === sel ? 'cw-result cw-result-selected' : 'cw-result',
                 });
-                label.clutter_text.set_markup(highlight(history[found[i]], terms, PREVIEW_COLUMNS + 4));
+                label.clutter_text.set_markup(highlight(itemText(history[found[i]]), terms, PREVIEW_COLUMNS + 4));
                 this._results.add_child(label);
             }
         }
@@ -339,10 +430,23 @@ class ClipwindPopup {
         this._place();
     }
 
-    _setNeighbor(label, text, enabled) {
+    _setNeighbor(label, item, enabled) {
         label.visible = enabled;
         // Keep an empty line so the selected item does not jump around
-        label.text = text !== null ? oneLine(text, PREVIEW_COLUMNS + 8) : ' ';
+        label.text = item !== null ? oneLine(itemText(item), PREVIEW_COLUMNS + 8) : ' ';
+    }
+
+    // The image scaled down to fit the popup, never up past its own size
+    _showImage(item) {
+        this._image.visible = item !== null;
+        if (!item)
+            return;
+        const fit = Math.min(1, POPUP_CONTENT_WIDTH / item.width, PREVIEW_IMAGE_HEIGHT / item.height);
+        const width = Math.max(Math.round(item.width * fit), 1);
+        const height = Math.max(Math.round(item.height * fit), 1);
+        this._image.set_style(
+            `width: ${width}px; height: ${height}px; ` +
+            `background-image: url("${imageFile(item).get_uri()}");`);
     }
 
     _place() {
@@ -375,6 +479,7 @@ class ClipwindPopup {
         this._item = null;
         this._next = null;
         this._hint = null;
+        this._image = null;
         this._drum = null;
         this._band = null;
         this._rows = [];
@@ -411,9 +516,9 @@ class ClipwindIndicator extends PanelMenu.Button {
         if (items.length === 0) {
             this.menu.addMenuItem(new PopupMenu.PopupMenuItem('History is empty', {reactive: false}));
         } else {
-            for (const text of items) {
-                const item = new PopupMenu.PopupMenuItem(oneLine(text, 48));
-                item.connect('activate', () => this._ext.copyItem(text));
+            for (const entry of items) {
+                const item = new PopupMenu.PopupMenuItem(oneLine(itemText(entry), 48));
+                item.connect('activate', () => this._ext.copyItem(entry));
                 this.menu.addMenuItem(item);
             }
         }
@@ -458,7 +563,7 @@ export default class Clipwind extends Extension {
         this.history = [];
 
         this._settingClipboard = false;  // true while Clipwind itself sets the clipboard
-        this._lastSelectedText = null;   // remembered position for the next open
+        this._lastSelected = null;       // remembered position for the next open
         this._index = 0;
         this._cycling = false;
         this._searching = false;
@@ -480,14 +585,18 @@ export default class Clipwind extends Extension {
         this._saveQueued = false;  // history changed while it was in flight
         this._saveTimeoutId = 0;
         this._deleteAfterSave = false;
+        this._imagesDir = Gio.File.new_for_path(IMAGES_DIR);
+        this._pendingImages = new Set();  // image files being written, not in history yet
 
         this._vkb = Clutter.get_default_backend().get_default_seat()
             .create_virtual_device(Clutter.InputDeviceType.KEYBOARD_DEVICE);
 
-        if (this.settings.get_boolean('save-history'))
+        if (this.settings.get_boolean('save-history')) {
             this._loadHistory();
-        else
+        } else {
             this._historyLoaded = true;
+            this._pruneImages();
+        }
 
         // React to clipboard changes instead of polling
         this._selection = global.display.get_selection();
@@ -553,6 +662,8 @@ export default class Clipwind extends Extension {
         this._ioCancellable.cancel();
         this._ioCancellable = null;
         this._historyFile = null;
+        this._imagesDir = null;
+        this._pendingImages = null;
 
         this._selection = null;
         this._vkb = null;
@@ -562,11 +673,32 @@ export default class Clipwind extends Extension {
 
     // ── Public (used by the indicator) ────────────────────────────────────────
 
-    copyItem(text) {
-        this._lastSelectedText = text;
-        this._setClipboard(text);
+    // `done` runs once the item is on the clipboard (images are read from disk first)
+    copyItem(item, done = null) {
+        this._lastSelected = item;
         if (this.settings.get_boolean('move-to-top'))
-            this._moveToTop(text);
+            this._moveToTop(item);
+
+        if (!isImage(item)) {
+            this._setClipboard(cb => cb.set_text(St.ClipboardType.CLIPBOARD, item));
+            done?.();
+            return;
+        }
+        imageFile(item).load_contents_async(this._ioCancellable, (file, res) => {
+            let contents;
+            try {
+                [, contents] = file.load_contents_finish(res);
+            } catch (e) {
+                if (!e.matches?.(Gio.IOErrorEnum, Gio.IOErrorEnum.CANCELLED))
+                    logError(e, 'Clipwind: could not read the image');
+                return;
+            }
+            if (!this.settings)  // disabled meanwhile
+                return;
+            const bytes = new GLib.Bytes(contents);
+            this._setClipboard(cb => cb.set_content(St.ClipboardType.CLIPBOARD, item.mime, bytes));
+            done?.();
+        });
     }
 
     clearHistory() {
@@ -578,26 +710,34 @@ export default class Clipwind extends Extension {
             this._historyLoaded = true;
         }
         this.history = [];
-        this._lastSelectedText = null;
+        this._lastSelected = null;
         this._deleteHistoryFile();
+        this._pruneImages();
     }
 
     // ── Clipboard monitoring ──────────────────────────────────────────────────
 
     _readClipboard() {
         const clipboard = St.Clipboard.get_default();
+        const mimes = clipboard.get_mimetypes(St.ClipboardType.CLIPBOARD) ?? [];
 
-        if (this.settings.get_boolean('ignore-secrets')) {
-            const mimes = clipboard.get_mimetypes(St.ClipboardType.CLIPBOARD) ?? [];
-            if (mimes.some(m => SECRET_MIME_TYPES.includes(m)))
-                return;
-        }
+        if (this.settings.get_boolean('ignore-secrets') &&
+            mimes.some(m => SECRET_MIME_TYPES.includes(m)))
+            return;
 
         const wmClass = global.display.focus_window?.get_wm_class()?.toLowerCase() ?? '';
         const ignored = this.settings.get_strv('ignored-apps')
             .some(a => a && wmClass.includes(a.toLowerCase()));
         if (ignored)
             return;
+
+        const hasText = mimes.some(m => TEXT_MIME_TYPES.includes(m));
+        const format = !hasText && this.settings.get_boolean('save-images') &&
+            IMAGE_FORMATS.find(([mime]) => mimes.includes(mime));
+        if (format) {
+            this._readImage(clipboard, ...format);
+            return;
+        }
 
         clipboard.get_text(St.ClipboardType.CLIPBOARD, (_cb, text) => {
             if (!this.history || !text)
@@ -608,32 +748,136 @@ export default class Clipwind extends Extension {
         });
     }
 
-    _add(text) {
+    // Saves the image under its content hash, then adds it once its size is known
+    _readImage(clipboard, mime, extension) {
+        clipboard.get_content(St.ClipboardType.CLIPBOARD, mime, (_cb, bytes) => {
+            if (!this.history || !bytes)
+                return;
+            const size = bytes.get_size();
+            if (size === 0 || size > MAX_IMAGE_BYTES)
+                return;
+
+            const name = `${GLib.compute_checksum_for_bytes(GLib.ChecksumType.SHA256, bytes)}.${extension}`;
+            const known = this.history.find(h => isImage(h) && h.image === name);
+            if (known) {
+                this._add(known);
+                return;
+            }
+
+            this._pendingImages.add(name);
+            const file = this._imagesDir.get_child(name);
+            const cancellable = this._ioCancellable;
+            const failed = e => {
+                this._pendingImages?.delete(name);
+                if (!e.matches?.(Gio.IOErrorEnum, Gio.IOErrorEnum.CANCELLED))
+                    logError(e, 'Clipwind: could not save the image');
+                deleteQuietly(file);
+            };
+            try {
+                GLib.mkdir_with_parents(IMAGES_DIR, 0o700);
+            } catch (_e) {
+                // The write below reports it
+            }
+            file.replace_contents_bytes_async(bytes, null, false, Gio.FileCreateFlags.PRIVATE,
+                cancellable, (f, res) => {
+                    try {
+                        f.replace_contents_finish(res);
+                    } catch (e) {
+                        failed(e);
+                        return;
+                    }
+                    GdkPixbuf.Pixbuf.get_file_info_async(f.get_path(), cancellable, (_o, res2) => {
+                        let width = 0, height = 0;
+                        try {
+                            [, width, height] = GdkPixbuf.Pixbuf.get_file_info_finish(res2);
+                        } catch (e) {
+                            failed(e);
+                            return;
+                        }
+                        this._pendingImages?.delete(name);
+                        if (!this.history)
+                            return;
+                        if (!(width > 0 && height > 0)) {
+                            deleteQuietly(f);  // not an image this system can read
+                            return;
+                        }
+                        this._add({image: name, mime, width, height, size});
+                    });
+                });
+        });
+    }
+
+    _add(item) {
         if (this.settings.get_boolean('remove-duplicates'))
-            this.history = this.history.filter(h => h !== text);
-        this.history.unshift(text);
+            this.history = this.history.filter(h => !sameItem(h, item));
+        this.history.unshift(item);
         this._trim();
         this._saveHistory();
         // A fresh copy is what you most likely want next: start from the top again
-        this._lastSelectedText = null;
+        this._lastSelected = null;
     }
 
-    _moveToTop(text) {
-        this.history = [text, ...this.history.filter(h => h !== text)];
+    _moveToTop(item) {
+        this.history = [item, ...this.history.filter(h => !sameItem(h, item))];
         this._saveHistory();
     }
 
     _trim() {
         const max = this.settings.get_int('history-size');
-        if (this.history.length > max)
-            this.history.length = max;
+        if (this.history.length > max && this.history.splice(max).some(isImage))
+            this._pruneImages();
     }
 
-    _setClipboard(text) {
-        // owner-changed is emitted synchronously from set_text, so the flag covers it
+    // Deletes image files no history item uses: trimmed, cleared, or left
+    // behind by a session that did not keep its history
+    _pruneImages() {
+        if (!this._historyLoaded)  // the load prunes once it knows the whole history
+            return;
+        const inUse = name => this._pendingImages?.has(name) ||
+            this.history?.some(h => isImage(h) && h.image === name);
+
+        this._imagesDir.enumerate_children_async('standard::name', Gio.FileQueryInfoFlags.NONE,
+            GLib.PRIORITY_LOW, null, (dir, res) => {
+                let enumerator;
+                try {
+                    enumerator = dir.enumerate_children_finish(res);
+                } catch (_e) {
+                    return;  // no images saved yet
+                }
+                const next = () => enumerator.next_files_async(64, GLib.PRIORITY_LOW, null, (en, res2) => {
+                    let infos;
+                    try {
+                        infos = en.next_files_finish(res2);
+                    } catch (_e) {
+                        infos = [];
+                    }
+                    // Stop once the extension is off: its history is gone, not empty
+                    if (infos.length === 0 || !this.history) {
+                        en.close_async(GLib.PRIORITY_LOW, null, (e, res3) => {
+                            try {
+                                e.close_finish(res3);
+                            } catch (_e) {
+                                // Nothing left to release
+                            }
+                        });
+                        return;
+                    }
+                    for (const info of infos) {
+                        if (!inUse(info.get_name()))
+                            deleteQuietly(dir.get_child(info.get_name()));
+                    }
+                    next();
+                });
+                next();
+            });
+    }
+
+    // `write` gets the clipboard; owner-changed is emitted synchronously from
+    // set_text and set_content, so the flag covers the change it makes
+    _setClipboard(write) {
         this._settingClipboard = true;
         try {
-            St.Clipboard.get_default().set_text(St.ClipboardType.CLIPBOARD, text);
+            write(St.Clipboard.get_default());
         } finally {
             this._settingClipboard = false;
         }
@@ -648,17 +892,18 @@ export default class Clipwind extends Extension {
                 const [, contents] = file.load_contents_finish(res);
                 const parsed = JSON.parse(new TextDecoder().decode(contents));
                 if (Array.isArray(parsed))
-                    loaded = parsed.filter(t => typeof t === 'string');
+                    loaded = parsed.filter(isValidItem);
             } catch (e) {
                 if (e.matches?.(Gio.IOErrorEnum, Gio.IOErrorEnum.CANCELLED))
                     return;
                 // Missing or unreadable file: start empty
             }
             // Keep anything copied while the file was loading, newest first
-            const seen = new Set(this.history);
-            this.history = [...this.history, ...loaded.filter(t => !seen.has(t))];
-            this._trim();
+            const seen = new Set(this.history.map(itemKey));
+            this.history = [...this.history, ...loaded.filter(t => !seen.has(itemKey(t)))];
             this._historyLoaded = true;
+            this._trim();
+            this._pruneImages();
             if (this._saveQueued) {
                 this._saveQueued = false;
                 this._saveHistory();
@@ -766,8 +1011,8 @@ export default class Clipwind extends Extension {
 
         this._focusedWmClass = global.display.focus_window?.get_wm_class()?.toLowerCase() ?? '';
 
-        const last = this.settings.get_boolean('remember-position') && this._lastSelectedText !== null
-            ? this.history.indexOf(this._lastSelectedText) : -1;
+        const last = this.settings.get_boolean('remember-position') && this._lastSelected !== null
+            ? this.history.findIndex(h => sameItem(h, this._lastSelected)) : -1;
         this._index = Math.max(last, 0);
         this._lastStepTime = event?.get_time?.() ?? -1;
         this._cycling = true;
@@ -863,7 +1108,7 @@ export default class Clipwind extends Extension {
         const terms = searchTerms(this._query);
         this._found = [];
         this.history.forEach((t, i) => {
-            if (matches(t, terms))
+            if (matches(itemText(t), terms))
                 this._found.push(i);
         });
         this._sel = 0;
@@ -1047,29 +1292,28 @@ export default class Clipwind extends Extension {
     _commit(paste) {
         if (!this._cycling)
             return;
-        const text = this.history[this._index];
+        const item = this.history[this._index];
         const wmClass = this._focusedWmClass;
         this._cancel();
-        if (!text)
-            return;
-
-        this.copyItem(text);
-
-        if (!paste)
+        if (!item)
             return;
 
         const isTerminal = this.settings.get_strv('terminal-apps')
             .some(t => t && wmClass.includes(t.toLowerCase()));
 
-        // Give focus time to return to the app and the real modifiers time to clear
-        if (this._pasteTimeoutId)
-            GLib.source_remove(this._pasteTimeoutId);
-        this._pasteTimeoutId = GLib.timeout_add(GLib.PRIORITY_DEFAULT,
-            Math.max(this.settings.get_int('paste-delay'), 1), () => {
-                this._pasteTimeoutId = 0;
-                this._sendPaste(isTerminal);
-                return GLib.SOURCE_REMOVE;
-            });
+        this.copyItem(item, () => {
+            if (!paste)
+                return;
+            // Give focus time to return to the app and the real modifiers time to clear
+            if (this._pasteTimeoutId)
+                GLib.source_remove(this._pasteTimeoutId);
+            this._pasteTimeoutId = GLib.timeout_add(GLib.PRIORITY_DEFAULT,
+                Math.max(this.settings.get_int('paste-delay'), 1), () => {
+                    this._pasteTimeoutId = 0;
+                    this._sendPaste(isTerminal);
+                    return GLib.SOURCE_REMOVE;
+                });
+        });
     }
 
     // Works for native Wayland and XWayland windows alike
